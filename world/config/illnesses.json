@@ -1,0 +1,41 @@
+[
+  {
+    "id": "mild_cold",
+    "name": "Common cold",
+    "tier": "mild",
+    "chance_per_day": 0.02,
+    "contagious": true,
+    "spread_rate": 0.05,
+    "wellness_loss_per_day": 2,
+    "medicine_cost_cents": 600,
+    "recovery_days": 3,
+    "work_lost": false,
+    "death_risk_per_day_untreated": 0.0
+  },
+  {
+    "id": "serious_flu",
+    "name": "Influenza",
+    "tier": "serious",
+    "chance_per_day": 0.008,
+    "contagious": true,
+    "spread_rate": 0.10,
+    "wellness_loss_per_day": 5,
+    "medicine_cost_cents": 1800,
+    "recovery_days": 6,
+    "work_lost": true,
+    "death_risk_per_day_untreated": 0.02
+  },
+  {
+    "id": "severe_pneumonia",
+    "name": "Pneumonia",
+    "tier": "severe",
+    "chance_per_day": 0.003,
+    "contagious": true,
+    "spread_rate": 0.15,
+    "wellness_loss_per_day": 10,
+    "medicine_cost_cents": 4500,
+    "recovery_days": 10,
+    "work_lost": true,
+    "death_risk_per_day_untreated": 0.08
+  }
+]
