@@ -4,7 +4,7 @@ Only the engine writes here. Money is always whole cents.
 """
 import sqlite3
 
-from contracts.schemas import ErrorCode, ToolResult, failure, success
+from contracts.schemas import ErrorCode, MoneyCheck, ToolResult, failure, success
 from world.config import economy as e
 
 SOURCE = "source"   # wages, allowances, pensions come from here
@@ -147,3 +147,15 @@ class Ledger:
             if start + received - paid != balance:
                 problems.append(name)
         return problems
+
+    def money_check(self):
+        """The daily alarm. Returns a MoneyCheck for the dashboard.
+        ok is False if total money changed, or if any balance disagrees with the notebook."""
+        total = self.total_cents()
+        ok = (total == e.SOURCE_STARTING_CENTS) and (self.audit() == [])
+        return MoneyCheck(
+            total_cents=total,
+            source_cents=self.balance(SOURCE),
+            sink_cents=self.balance(SINK),
+            ok=ok,
+        )

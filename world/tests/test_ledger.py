@@ -123,3 +123,23 @@ def test_audit_catches_a_balance_that_was_tampered_with(ledger):
     assert ledger.audit() == []
     ledger.db.execute("UPDATE accounts SET balance_cents = balance_cents + 100 WHERE name = 'a'")
     assert ledger.audit() == ["a"]
+
+def test_money_check_is_ok_on_a_fresh_ledger(ledger):
+    check = ledger.money_check()
+    assert check.ok
+    assert check.total_cents == e.SOURCE_STARTING_CENTS
+    assert check.sink_cents == 0
+
+
+def test_money_check_stays_ok_after_payments(ledger):
+    fund(ledger, "a", 5000)
+    ledger.transfer("a", SINK, 700, 2, "medicine")
+    check = ledger.money_check()
+    assert check.ok
+    assert check.sink_cents == 700
+
+
+def test_money_check_raises_the_alarm_when_money_appears(ledger):
+    fund(ledger, "a", 5000)
+    ledger.db.execute("UPDATE accounts SET balance_cents = balance_cents + 100 WHERE name = 'a'")
+    assert ledger.money_check().ok is False
