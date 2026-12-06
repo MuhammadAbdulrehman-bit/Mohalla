@@ -60,3 +60,9 @@ def test_unknown_status_is_rejected(state):
     result = state.set_status("teacher", "sleeping")
     assert not result.ok
     assert state.get("teacher")["status"] == "alive"
+
+def test_alive_keys_leaves_out_the_dead(state):
+    state.set_status("teacher", "dead", "disease")
+    keys = state.alive_keys()
+    assert "teacher" not in keys
+    assert len(keys) == e.NUM_AGENTS - 1

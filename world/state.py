@@ -90,3 +90,10 @@ class AgentState:
         return self.db.execute(
             "SELECT COUNT(*) FROM agents WHERE status = 'alive'"
         ).fetchone()[0]
+
+    def alive_keys(self):
+        """Keys of all agents that are alive, in id order."""
+        rows = self.db.execute(
+            "SELECT key FROM agents WHERE status = 'alive' ORDER BY id"
+        ).fetchall()
+        return [r[0] for r in rows]
