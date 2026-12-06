@@ -210,3 +210,6 @@ JOB_RETURN_CHANCE_PER_DAY = 0.15        # average about 9 days without work
 
 # ---------- Endings ----------
 MIN_AGENTS_BEFORE_COLLAPSE = 5          # PLACEHOLDER: the run ends below this
+
+# ---------- Ledger ----------
+SOURCE_STARTING_CENTS = dollars(1_000_000)   # PLACEHOLDER: the pool that pays wages and allowances
