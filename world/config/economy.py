@@ -225,3 +225,21 @@ SHOP_TENANT = {
     "bakery":   "bakery_owner",
 }
 SHOP_WEAR_PER_DAY = 0.0     # PLACEHOLDER: shop premises do not wear down for now
+
+# ---------- Shops: keepers and stock ----------
+SHOP_KEEPER = {
+    "grocery":   "grocery_owner",
+    "bakery":    "bakery_owner",
+    "hardware":  "hardware_owner",
+    "pharmacy":  "pharmacist",
+    "tea_stall": "tea_stall_owner",
+}
+
+# Stock refills free each morning up to this cap. None = no limit (a service, not a thing).
+SHOP_STOCK_CAP = {
+    "food_grocery": 30,                    # PLACEHOLDER
+    "food_bread":   20,                    # PLACEHOLDER
+    "food_cooked":  TEA_STALL_DAILY_STOCK,
+    "cake":         10,                    # PLACEHOLDER
+    "repair":       None,
+}
