@@ -78,3 +78,18 @@ class Properties:
         if row is None:
             return None
         return dict(zip(["id", "kind", "colony", "owner", "weekly_rent_cents", "condition_points"], row))
+
+    def set_missed_days(self, prop_id, days):
+        """Record how many days the rent has been overdue."""
+        with self.db:
+            self.db.execute(
+                "UPDATE properties SET rent_missed_days = ? WHERE id = ?", (days, prop_id)
+            )
+
+    def evict(self, prop_id):
+        """The tenant leaves. The property becomes vacant and the debt is cleared."""
+        with self.db:
+            self.db.execute(
+                "UPDATE properties SET tenant = NULL, rent_missed_days = 0 WHERE id = ?",
+                (prop_id,),
+            )
