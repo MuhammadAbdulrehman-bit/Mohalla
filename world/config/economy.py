@@ -213,3 +213,15 @@ MIN_AGENTS_BEFORE_COLLAPSE = 5          # PLACEHOLDER: the run ends below this
 
 # ---------- Ledger ----------
 SOURCE_STARTING_CENTS = dollars(1_000_000)   # PLACEHOLDER: the pool that pays wages and allowances
+
+# ---------- Colonies ----------
+COLONY_LANDLORD = {"colony_1": "landlord_1", "colony_2": "landlord_2"}
+
+# Which agent runs each shop that has premises. The tea stall has no premises.
+SHOP_TENANT = {
+    "grocery":  "grocery_owner",
+    "hardware": "hardware_owner",
+    "pharmacy": "pharmacist",
+    "bakery":   "bakery_owner",
+}
+SHOP_WEAR_PER_DAY = 0.0     # PLACEHOLDER: shop premises do not wear down for now
