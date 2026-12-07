@@ -4,7 +4,7 @@ world/daily.py - the automatic part of every day. No LLM is involved.
 from contracts.schemas import success
 from world.config import economy as e
 from world.ledger import SOURCE
-
+from world.rent import apply_homeless, collect_rent
 
 def is_payday(day):
     """True on day 7, 14, 21 ... (PAYDAY is the day of the week)."""
@@ -49,9 +49,13 @@ def pay_wages(ledger, state, day):
             failed.append(role["key"])
     return {"paid": paid, "total_cents": total, "failed": failed}
 
-
-def start_of_day(ledger, state, day):
+def start_of_day(ledger, state, day, props=None):
     """Everything the engine does by itself before agents decide."""
     hungry = apply_hunger(state)
     wages = pay_wages(ledger, state, day)
-    return success("start of day done", day=day, hungry=hungry, wages=wages)
+    data = {"day": day, "hungry": hungry, "wages": wages}
+    if props is not None:      # homes exist: collect rent and punish homelessness
+        data["rent"] = collect_rent(ledger, state, props, day, is_payday(day))
+        data["homeless"] = apply_homeless(state, props)
+    return success("start of day done", **data)
+

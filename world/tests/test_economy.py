@@ -83,3 +83,6 @@ def test_violence_gates_are_in_the_right_order():
 def test_illnesses_loaded_and_tiered():
     assert len(e.ILLNESSES) >= 3
     assert {i["tier"] for i in e.ILLNESSES} == {"mild", "serious", "severe"}
+
+def test_the_rent_grace_period_ends_before_the_next_payday():
+    assert e.RENT_GRACE_DAYS + 1 < e.DAYS_PER_WEEK
