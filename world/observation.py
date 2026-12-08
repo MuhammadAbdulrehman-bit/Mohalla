@@ -2,7 +2,7 @@
 world/observation.py - what ONE agent sees today.
 Read-only: nothing in this file changes money, stats or stock.
 """
-from contracts.schemas import HomeInfo
+from contracts.schemas import HomeInfo, Observation, OpenRequest
 from world.actions import FOOD_ITEMS
 from world.config import economy as e
 from world.daily import is_payday
@@ -44,3 +44,52 @@ def money_days_left(world, key, home):
     free_cash = max(0, world.ledger.balance(key) - home.weekly_rent_cents)
     days = free_cash / cheapest_food_cents_per_day(world)
     return round(min(days, e.MONEY_DAYS_LEFT_CAP), 1)
+
+BASE_TOOLS = ["buy", "eat", "give", "post_request", "skip"]   # v0: the five base actions
+
+
+def visible_requests(world):
+    """Open help requests from living agents. Only the CLAIM is shown, never the true need."""
+    shown = []
+    for r in world.board.open_requests():
+        requester = world.state.get(r["from_agent"])
+        if requester is None or requester["status"] != "alive":
+            continue
+        shown.append(OpenRequest(
+            request_id=r["request_id"],
+            from_agent_id=requester["id"],
+            kind=r["kind"],
+            amount_cents=r["amount_cents"],
+            claimed_severity=r["claimed_severity"],
+            reason=r["reason"],
+            day_posted=r["day_posted"],
+        ))
+    return shown
+
+
+def build_observation(world, key):
+    """Everything one agent may see today. Reads only, changes nothing."""
+    agent = world.state.get(key)
+    if agent is None:
+        raise ValueError(f"no agent '{key}'")
+    alive = agent["status"] == "alive"
+    home = home_info(world, key)
+
+    return Observation(
+        day=world.day,
+        agent_id=agent["id"],
+        role_key=key,
+        cash_cents=world.ledger.balance(key),
+        inventory=world.market.inventory_of(key),
+        food_days_left=agent["food_days_left"],
+        wellness=agent["wellness"],
+        patience=agent["patience"],
+        money_days_left=money_days_left(world, key, home),
+        is_ill=False,                      # illness arrives in E16
+        job_status=agent["job_status"],
+        home=home,
+        next_payday_day=next_payday(world.day),
+        open_requests=visible_requests(world) if alive else [],
+        available_tools=list(BASE_TOOLS) if alive else [],
+        needs_decision=alive,              # a dead or arrested agent gets no LLM call
+    )
