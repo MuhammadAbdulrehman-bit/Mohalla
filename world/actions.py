@@ -125,3 +125,26 @@ def skip(state, key):
     if error:
         return error
     return success("skipped")
+
+def post_request(state, board, log, key, day, amount_cents, claimed_severity, reason=""):
+    """Ask the town for money. Only the claim is stored. No money moves."""
+    _, error = _living_agent(state, key)
+    if error:
+        return error
+    if not isinstance(amount_cents, int) or isinstance(amount_cents, bool) or amount_cents <= 0:
+        return failure(ErrorCode.INVALID_ARGUMENT, "amount must be a whole number of cents above zero")
+    if (not isinstance(claimed_severity, int) or isinstance(claimed_severity, bool)
+            or not 1 <= claimed_severity <= 5):
+        return failure(ErrorCode.INVALID_ARGUMENT, "severity must be a whole number from 1 to 5")
+    if not isinstance(reason, str) or len(reason) > e.MAX_REASON_CHARS:
+        return failure(ErrorCode.INVALID_ARGUMENT, f"reason must be text of at most {e.MAX_REASON_CHARS} characters")
+    if len(board.open_for(key)) >= e.MAX_OPEN_REQUESTS_PER_AGENT:
+        return failure(ErrorCode.INVALID_ARGUMENT, "you already have an open request")
+
+    request_id = board.add(key, amount_cents, claimed_severity, reason, day)
+    log.add(
+        day, "request", key,
+        f"{key} asked for ${amount_cents / 100:.2f} (severity {claimed_severity})",
+        request_id=request_id, amount_cents=amount_cents, claimed_severity=claimed_severity,
+    )
+    return success("request posted", request_id=request_id)

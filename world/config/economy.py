@@ -243,3 +243,8 @@ SHOP_STOCK_CAP = {
     "cake":         10,                    # PLACEHOLDER
     "repair":       None,
 }
+
+# ---------- Request board ----------
+MAX_REASON_CHARS = 140            # PLACEHOLDER: reasons are short, only for the log
+REQUEST_EXPIRY_DAYS = 3           # PLACEHOLDER: an unanswered request closes after this many days
+MAX_OPEN_REQUESTS_PER_AGENT = 1   # PLACEHOLDER: stops one agent flooding the board

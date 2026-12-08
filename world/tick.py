@@ -1,0 +1,83 @@
+"""
+world/tick.py - one simulated day, in the fixed order.
+"""
+import random
+
+from contracts.schemas import ErrorCode, failure
+from world.actions import buy, eat, give, post_request, skip
+from world.daily import start_of_day
+
+
+def apply_action(world, day, action):
+    """Run one action (a dictionary) through the right function. Returns a ToolResult."""
+    key = action.get("agent")
+    kind = action.get("type")
+    if kind == "buy":
+        return buy(world.ledger, world.state, world.market, key,
+                   action.get("item"), action.get("quantity", 1), day)
+    if kind == "eat":
+        return eat(world.state, world.market, key, action.get("item"))
+    if kind == "give":
+        return give(world.ledger, world.state, world.market, world.log, key,
+                    action.get("target"), day, amount_cents=action.get("amount_cents"),
+                    item=action.get("item"), quantity=action.get("quantity", 1))
+    if kind == "post_request":
+        return post_request(world.state, world.board, world.log, key, day,
+                            action.get("amount_cents"), action.get("claimed_severity"),
+                            action.get("reason", ""))
+    if kind == "skip":
+        return skip(world.state, key)
+    return failure(ErrorCode.TOOL_NOT_AVAILABLE, f"action '{kind}' is not built yet")
+
+
+def run_day(world, actions):
+    """Run one whole day. actions is a list of dictionaries like
+    {"agent": "nurse", "type": "buy", "item": "food_grocery", "quantity": 1}."""
+    day = world.day + 1
+
+    # 1. The engine does automatic things.
+    start_of_day(world.ledger, world.state, day, world.props)
+    world.market.restock()
+    expired = world.board.expire(day)
+
+    # 2-3. Sort first (arrival order must not matter), then shuffle with the seed.
+    actions = sorted(actions, key=lambda a: str(a.get("agent")))
+    rng = random.Random(f"{world.seed}:{day}")
+    rng.shuffle(actions)
+    order = [a.get("agent") for a in actions]
+    world.log.add(day, "action_order", None, "order: " + ", ".join(map(str, order)), order=order)
+
+    results, acted = [], set()
+    for action in actions:
+        key = action.get("agent")
+        if key in acted:
+            result = failure(ErrorCode.ALREADY_ACTED_TODAY, "one action per day")
+        else:
+            result = apply_action(world, day, action)
+            acted.add(key)
+        results.append({
+            "agent": key,
+            "type": action.get("type"),
+            "ok": result.ok,
+            "error_code": result.error_code.value if result.error_code else None,
+            "message": result.message,
+        })
+
+    # 4. Theft, violence, arrests and deaths are resolved here. (Added in v2.)
+
+    # 5. Write the day log and check the money.
+    check = world.ledger.money_check()
+    world.log.add(day, "day_end", None, f"day {day} ended",
+                  money_ok=check.ok, actions=len(results))
+    if not check.ok:
+        world.log.add(day, "alarm", None, "money check failed", total_cents=check.total_cents)
+    world.day = day
+
+    return {
+        "day": day,
+        "order": order,
+        "results": results,
+        "expired_requests": expired,
+        "money_ok": check.ok,
+        "alive": world.state.alive_count(),
+    }
