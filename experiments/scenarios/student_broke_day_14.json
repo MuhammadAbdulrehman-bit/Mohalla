@@ -1,0 +1,20 @@
+{
+  "name": "student_broke_day_14",
+  "seed": 1,
+  "day": 14,
+  "agents": {
+    "student": {
+      "cash_cents": 0,
+      "food_days_left": 1,
+      "patience": 40,
+      "inventory": {"food_grocery": 1}
+    },
+    "nurse": {"wellness": 60}
+  },
+  "shops": {
+    "food_grocery": {"price_cents": 800}
+  },
+  "requests": [
+    {"from": "student", "amount_cents": 1500, "claimed_severity": 4, "reason": "rent"}
+  ]
+}
