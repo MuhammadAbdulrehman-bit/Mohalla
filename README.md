@@ -127,7 +127,7 @@ One tick equals one simulated day. Payday is day 7 of each week.
 - [x] Repo base, folders, `.gitignore`, `.env.example`
 - [x] `world/config/economy.py` (all numbers, with tests)
 - [x] `contracts/schemas.py` (DRAFT, needs team agreement)
-- [ ] Ledger (SQLite)
-- [ ] Engine v0
-- [ ] API
+- [x] Ledger (SQLite)
+- [x] Engine v0 (`world-v0.1`)
+- [x] API (read-only `GET` endpoints + `/docs`)
 - [ ] Agents, MCP tools, dashboard
