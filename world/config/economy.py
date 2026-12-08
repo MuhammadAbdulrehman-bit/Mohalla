@@ -248,3 +248,6 @@ SHOP_STOCK_CAP = {
 MAX_REASON_CHARS = 140            # PLACEHOLDER: reasons are short, only for the log
 REQUEST_EXPIRY_DAYS = 3           # PLACEHOLDER: an unanswered request closes after this many days
 MAX_OPEN_REQUESTS_PER_AGENT = 1   # PLACEHOLDER: stops one agent flooding the board
+
+# ---------- Observation ----------
+MONEY_DAYS_LEFT_CAP = 60   # PLACEHOLDER: "days of money left" is never shown above this

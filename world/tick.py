@@ -30,17 +30,73 @@ def apply_action(world, day, action):
     return failure(ErrorCode.TOOL_NOT_AVAILABLE, f"action '{kind}' is not built yet")
 
 
-def run_day(world, actions):
-    """Run one whole day. actions is a list of dictionaries like
-    {"agent": "nurse", "type": "buy", "item": "food_grocery", "quantity": 1}."""
-    day = world.day + 1
+# def run_day(world, actions):
+#     """Run one whole day. actions is a list of dictionaries like
+#     {"agent": "nurse", "type": "buy", "item": "food_grocery", "quantity": 1}."""
+#     day = world.day + 1
 
-    # 1. The engine does automatic things.
+#     # 1. The engine does automatic things.
+#     start_of_day(world.ledger, world.state, day, world.props)
+#     world.market.restock()
+#     expired = world.board.expire(day)
+
+#     # 2-3. Sort first (arrival order must not matter), then shuffle with the seed.
+#     actions = sorted(actions, key=lambda a: str(a.get("agent")))
+#     rng = random.Random(f"{world.seed}:{day}")
+#     rng.shuffle(actions)
+#     order = [a.get("agent") for a in actions]
+#     world.log.add(day, "action_order", None, "order: " + ", ".join(map(str, order)), order=order)
+
+#     results, acted = [], set()
+#     for action in actions:
+#         key = action.get("agent")
+#         if key in acted:
+#             result = failure(ErrorCode.ALREADY_ACTED_TODAY, "one action per day")
+#         else:
+#             result = apply_action(world, day, action)
+#             acted.add(key)
+#         results.append({
+#             "agent": key,
+#             "type": action.get("type"),
+#             "ok": result.ok,
+#             "error_code": result.error_code.value if result.error_code else None,
+#             "message": result.message,
+#         })
+
+#     # 4. Theft, violence, arrests and deaths are resolved here. (Added in v2.)
+
+#     # 5. Write the day log and check the money.
+#     check = world.ledger.money_check()
+#     world.log.add(day, "day_end", None, f"day {day} ended",
+#                   money_ok=check.ok, actions=len(results))
+#     if not check.ok:
+#         world.log.add(day, "alarm", None, "money check failed", total_cents=check.total_cents)
+#     world.day = day
+
+#     return {
+#         "day": day,
+#         "order": order,
+#         "results": results,
+#         "expired_requests": expired,
+#         "money_ok": check.ok,
+#         "alive": world.state.alive_count(),
+#     }
+
+def begin_day(world):
+    """Morning: the engine does its automatic things. Agents decide AFTER this."""
+    day = world.day + 1
     start_of_day(world.ledger, world.state, day, world.props)
     world.market.restock()
     expired = world.board.expire(day)
+    world.day = day
+    return {"day": day, "expired_requests": expired}
 
-    # 2-3. Sort first (arrival order must not matter), then shuffle with the seed.
+
+def finish_day(world, actions, expired=None):
+    """Afternoon: apply the actions agents chose, in a saved random order, then close the day."""
+    day = world.day
+
+    # Sort first (arrival order must not matter), then shuffle with the seed.
     actions = sorted(actions, key=lambda a: str(a.get("agent")))
     rng = random.Random(f"{world.seed}:{day}")
     rng.shuffle(actions)
@@ -63,21 +119,25 @@ def run_day(world, actions):
             "message": result.message,
         })
 
-    # 4. Theft, violence, arrests and deaths are resolved here. (Added in v2.)
+    # Theft, violence, arrests and deaths are resolved here. (Added in v2.)
 
-    # 5. Write the day log and check the money.
     check = world.ledger.money_check()
     world.log.add(day, "day_end", None, f"day {day} ended",
                   money_ok=check.ok, actions=len(results))
     if not check.ok:
         world.log.add(day, "alarm", None, "money check failed", total_cents=check.total_cents)
-    world.day = day
 
     return {
         "day": day,
         "order": order,
         "results": results,
-        "expired_requests": expired,
+        "expired_requests": expired or [],
         "money_ok": check.ok,
         "alive": world.state.alive_count(),
     }
+
+
+def run_day(world, actions):
+    """A whole day in one call (morning, then actions). Used by tests and the autopilot."""
+    morning = begin_day(world)
+    return finish_day(world, actions, morning["expired_requests"])
