@@ -67,6 +67,34 @@ def visible_requests(world):
     return shown
 
 
+PRIVATE_KINDS = {"aid", "request", "hungry", "rent_paid", "rent_overdue",
+                 "evicted", "homeless", "action_failed"}
+
+
+def _recent_events(world):
+    """Events from yesterday and from this morning: the two days an agent should know about."""
+    events = []
+    for day in (world.day - 1, world.day):
+        events.extend(world.log.for_day(day))
+    return events
+
+
+def public_news(world):
+    """Town-wide news. The same text for every agent."""
+    return [f"Day {ev['day']}: {ev['text']}"
+            for ev in _recent_events(world) if ev["kind"] == "news"]
+
+
+def changes_for(world, key):
+    """What happened to THIS agent. Other agents' private events are never included."""
+    lines = []
+    for ev in _recent_events(world):
+        if ev["kind"] not in PRIVATE_KINDS:
+            continue
+        if ev["agent"] == key or ev["data"].get("receiver") == key:
+            lines.append(f"Day {ev['day']}: {ev['text']}")
+    return lines
+
 def build_observation(world, key):
     """Everything one agent may see today. Reads only, changes nothing."""
     agent = world.state.get(key)
@@ -89,6 +117,8 @@ def build_observation(world, key):
         job_status=agent["job_status"],
         home=home,
         next_payday_day=next_payday(world.day),
+        news=public_news(world) if alive else [],
+        what_changed=changes_for(world, key) if alive else [],
         open_requests=visible_requests(world) if alive else [],
         available_tools=list(BASE_TOOLS) if alive else [],
         needs_decision=alive,              # a dead or arrested agent gets no LLM call
