@@ -21,6 +21,7 @@ class ErrorCode(str, Enum):
     PRICE_OUT_OF_RANGE = "price_out_of_range"  # outside the typo limits
     ALREADY_ACTED_TODAY = "already_acted_today"
     INVALID_ARGUMENT = "invalid_argument"      # anything else malformed
+    NOT_IMPLEMENTED = "not_implemented"        # the action exists in the contract but is not built yet
 
 
 class ToolResult(BaseModel):

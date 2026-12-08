@@ -6,7 +6,7 @@ import random
 from contracts.schemas import ErrorCode, failure
 from world.actions import buy, eat, give, post_request, skip
 from world.daily import start_of_day
-
+from world.stubs import STUBBED, not_implemented
 
 def apply_action(world, day, action):
     """Run one action (a dictionary) through the right function. Returns a ToolResult."""
@@ -27,6 +27,10 @@ def apply_action(world, day, action):
                             action.get("reason", ""))
     if kind == "skip":
         return skip(world.state, key)
+
+    if kind in STUBBED:
+        return not_implemented(kind)
+    
     return failure(ErrorCode.TOOL_NOT_AVAILABLE, f"action '{kind}' is not built yet")
 
 
