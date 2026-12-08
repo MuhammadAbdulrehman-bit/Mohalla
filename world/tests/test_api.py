@@ -1,0 +1,97 @@
+"""Safety checks for the read-only API."""
+import pytest
+from fastapi.testclient import TestClient
+
+from api.main import create_app
+from contracts.schemas import TownSnapshot
+from world.autopilot import run_autopilot
+from world.config import economy as e
+from world.world import World
+
+TABLES = ["accounts", "transactions", "agents", "properties",
+          "shops", "inventory", "requests", "events", "meta"]
+
+
+@pytest.fixture(scope="module")
+def world():
+    w = World(seed=3)
+    run_autopilot(w, 7)
+    return w
+
+
+@pytest.fixture(scope="module")
+def client(world):
+    return TestClient(create_app(world))
+
+
+def fingerprint(world):
+    return {t: world.db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in TABLES}
+
+
+def test_health_reports_the_day(client):
+    assert client.get("/health").json() == {"ok": True, "day": 7}
+
+
+def test_state_is_a_full_town_snapshot(client):
+    snap = TownSnapshot(**client.get("/state").json())
+    assert snap.day == 7
+    assert len(snap.agents) == e.NUM_AGENTS
+    assert snap.alive_count == e.NUM_AGENTS
+    assert snap.money.ok
+    assert len(snap.prices) == len(e.GOODS)
+
+
+def test_one_agent_and_an_unknown_agent(client, world):
+    response = client.get("/agents/nurse")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["role_key"] == "nurse"
+    assert body["cash_cents"] == world.ledger.balance("nurse")
+    assert client.get("/agents/nobody").status_code == 404
+
+
+def test_an_agents_observation_is_available(client):
+    response = client.get("/agents/nurse/observation")
+    assert response.status_code == 200
+    assert response.json()["role_key"] == "nurse"
+    assert client.get("/agents/nobody/observation").status_code == 404
+
+
+def test_events_can_be_read_by_day(client):
+    events = client.get("/events", params={"day": 1}).json()
+    assert len(events) > 0
+    assert all(ev["day"] == 1 for ev in events)
+    assert all(ev["day"] == 7 for ev in client.get("/events").json())
+
+
+def test_the_request_board_is_readable(client):
+    assert isinstance(client.get("/requests").json(), list)
+
+
+def test_metrics_are_sane(client):
+    m = client.get("/metrics").json()
+    assert 0 <= m["gini"] <= 1
+    assert 0 < m["top_wealth_share"] <= 1
+    assert m["alive_count"] == e.NUM_AGENTS
+
+
+def test_nothing_can_be_written_through_the_api(client):
+    for path in ("/state", "/agents/nurse", "/events", "/metrics", "/health"):
+        assert client.post(path).status_code == 405
+        assert client.put(path).status_code == 405
+        assert client.delete(path).status_code == 405
+        assert client.patch(path).status_code == 405
+
+
+def test_reading_every_endpoint_changes_nothing(client, world):
+    before = fingerprint(world)
+    paths = ("/health", "/state", "/agents/nurse", "/agents/nurse/observation",
+             "/events", "/requests", "/metrics")
+    for path in paths:
+        assert client.get(path).status_code == 200
+    assert fingerprint(world) == before
+
+
+def test_the_dashboard_origin_is_allowed(client):
+    response = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"

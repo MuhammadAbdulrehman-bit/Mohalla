@@ -8,6 +8,7 @@ from world.market import Market
 from world.properties import Properties
 from world.state import AgentState
 from world.town import seed_town
+import threading
 
 META_SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -34,6 +35,8 @@ class World:
         self.board = RequestBoard(self.db)
         self.log = EventLog(self.db)
         self.seed = seed
+        self.lock = threading.RLock()   # one thing at a time touches the database
+        self.running = False            # the runner sets this while days are being played
 
         _must(seed_town(self.ledger))
         _must(self.state.seed())

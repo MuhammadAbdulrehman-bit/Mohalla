@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 class Ledger:
     def __init__(self, db_path=":memory:"):
         # ":memory:" = a temporary database, perfect for tests.
-        self.db = sqlite3.connect(db_path)
+        self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
         self._ensure_special_accounts()
