@@ -80,3 +80,22 @@ class Market:
                 (key, item, quantity),
             )
         return success("item added", item=item, quantity=self.inventory_of(key)[item])
+
+    def take_stock(self, item, quantity):
+        """A shop sold some units. Shops with no stock limit (like repair) are not changed."""
+        with self.db:
+            self.db.execute(
+                "UPDATE shops SET stock = stock - ? WHERE item = ? AND stock IS NOT NULL",
+                (quantity, item),
+            )
+
+    def remove_item(self, key, item, quantity):
+        """Take items out of an agent's inventory. Fails if the agent does not have enough."""
+        if self.inventory_of(key).get(item, 0) < quantity:
+            return failure(ErrorCode.INVALID_ARGUMENT, f"you do not have {quantity} x {item}")
+        with self.db:
+            self.db.execute(
+                "UPDATE inventory SET quantity = quantity - ? WHERE agent = ? AND item = ?",
+                (quantity, key, item),
+            )
+        return success("item removed", item=item)
