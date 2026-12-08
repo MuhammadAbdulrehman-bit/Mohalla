@@ -81,11 +81,25 @@ def apply_action(world, day, action):
 #         "money_ok": check.ok,
 #         "alive": world.state.alive_count(),
 #     }
+def _log_morning(world, day, data):
+    """Tell each affected agent what happened to them this morning."""
+    for key in data.get("hungry", []):
+        world.log.add(day, "hungry", key, "You have no food left. Eat today.")
+    rent = data.get("rent", {})
+    for key in rent.get("paid", []):
+        world.log.add(day, "rent_paid", key, "You paid your rent.")
+    for key in rent.get("overdue", []):
+        world.log.add(day, "rent_overdue", key, "Your rent is overdue. Pay it or you lose your home.")
+    for key in rent.get("evicted", []):
+        world.log.add(day, "evicted", key, "You were evicted and have no home.")
+    for key in data.get("homeless", []):
+        world.log.add(day, "homeless", key, "You have no home.")
 
 def begin_day(world):
     """Morning: the engine does its automatic things. Agents decide AFTER this."""
     day = world.day + 1
-    start_of_day(world.ledger, world.state, day, world.props)
+    morning = start_of_day(world.ledger, world.state, day, world.props)
+    _log_morning(world, day, morning.data)
     world.market.restock()
     expired = world.board.expire(day)
     world.day = day
@@ -111,11 +125,16 @@ def finish_day(world, actions, expired=None):
         else:
             result = apply_action(world, day, action)
             acted.add(key)
+        code = result.error_code.value if result.error_code else None
+        if not result.ok:
+            world.log.add(day, "action_failed", key,
+                          f"Your {action.get('type')} did not work: {result.message}",
+                          error_code=code)
         results.append({
             "agent": key,
             "type": action.get("type"),
             "ok": result.ok,
-            "error_code": result.error_code.value if result.error_code else None,
+            "error_code": code,
             "message": result.message,
         })
 
