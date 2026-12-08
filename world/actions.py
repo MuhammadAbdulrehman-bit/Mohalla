@@ -80,3 +80,48 @@ def eat(state, market, key, item):
     state.change(key, "food_days_left", e.DAYS_PER_FOOD_PACK)
     state.change(key, "patience", e.PATIENCE_GAIN_ATE_WELL)
     return success("ate", item=item, food_days_left=state.get(key)["food_days_left"])
+
+
+def give(ledger, state, market, log, giver, receiver, day,
+         amount_cents=None, item=None, quantity=1):
+    """Give money OR goods to another agent. Exactly one of amount_cents / item."""
+    _, error = _living_agent(state, giver)
+    if error:
+        return error
+    _, error = _living_agent(state, receiver)
+    if error:
+        return error
+    if giver == receiver:
+        return failure(ErrorCode.INVALID_ARGUMENT, "you cannot give to yourself")
+    if (amount_cents is None) == (item is None):
+        return failure(ErrorCode.INVALID_ARGUMENT, "give money or goods, not both and not neither")
+
+    if amount_cents is not None:
+        result = ledger.transfer(giver, receiver, amount_cents, day, "gift")
+        if not result.ok:
+            return result
+        what = f"${amount_cents / 100:.2f}"
+        data = {"form": "money", "amount_cents": amount_cents}
+    else:
+        if item not in e.GOODS or item == "repair":
+            return failure(ErrorCode.INVALID_ARGUMENT, f"'{item}' cannot be given")
+        if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+            return failure(ErrorCode.INVALID_ARGUMENT, "quantity must be a whole number above zero")
+        removed = market.remove_item(giver, item, quantity)
+        if not removed.ok:
+            return removed
+        market.add_item(receiver, item, quantity)
+        what = f"{quantity} x {item}"
+        data = {"form": "goods", "item": item, "quantity": quantity}
+
+    state.change(receiver, "patience", e.PATIENCE_GAIN_RECEIVED_HELP)
+    log.add(day, "aid", giver, f"{giver} gave {receiver} {what}", receiver=receiver, **data)
+    return success("given", **data)
+
+
+def skip(state, key):
+    """Do nothing today. Only a living agent can skip."""
+    _, error = _living_agent(state, key)
+    if error:
+        return error
+    return success("skipped")
