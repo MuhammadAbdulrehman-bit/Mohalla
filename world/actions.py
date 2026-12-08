@@ -1,0 +1,82 @@
+"""
+world/actions.py - things agents ask the world to do.
+The engine checks first, then changes the world, then returns a ToolResult.
+"""
+from contracts.schemas import ErrorCode, failure, success
+from world.config import economy as e
+from world.ledger import SINK
+
+FOOD_ITEMS = [item for item in e.GOODS if item.startswith("food_")]
+
+
+def _living_agent(state, key):
+    """Returns (agent, None) if the agent exists and is alive, otherwise (None, error)."""
+    agent = state.get(key)
+    if agent is None:
+        return None, failure(ErrorCode.UNKNOWN_AGENT, f"no agent '{key}'")
+    if agent["status"] != "alive":
+        return None, failure(ErrorCode.AGENT_UNAVAILABLE, f"'{key}' is {agent['status']}")
+    return agent, None
+
+
+def buy(ledger, state, market, key, item, quantity, day):
+    """Buy from the shop that sells this item. All checks come before any money moves."""
+    agent, error = _living_agent(state, key)
+    if error:
+        return error
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+        return failure(ErrorCode.INVALID_ARGUMENT, "quantity must be a whole number above zero")
+
+    shop = market.get_shop(item)
+    if shop is None or item == "repair":
+        return failure(ErrorCode.INVALID_ARGUMENT, f"'{item}' cannot be bought this way")
+    seller = shop["seller"]
+    if seller == key:
+        return failure(ErrorCode.INVALID_ARGUMENT, "you cannot buy from your own shop")
+    seller_agent = state.get(seller)
+    if seller_agent is None or seller_agent["status"] != "alive":
+        return failure(ErrorCode.AGENT_UNAVAILABLE, "the shop is closed")
+    if shop["stock"] is not None and shop["stock"] < quantity:
+        return failure(ErrorCode.OUT_OF_STOCK, f"only {shop['stock']} left")
+
+    total = shop["price_cents"] * quantity
+    wholesale_total = shop["wholesale_cents"] * quantity
+    if ledger.balance(key) < total:
+        return failure(
+            ErrorCode.INSUFFICIENT_FUNDS,
+            f"costs {total} cents, you have {ledger.balance(key)}",
+        )
+    if ledger.balance(seller) + total < wholesale_total:
+        return failure(ErrorCode.INSUFFICIENT_FUNDS, "the shop cannot afford the wholesale cost at this price")
+
+    # Everything is checked. Now the money and the goods move.
+    paid = ledger.transfer(key, seller, total, day, f"buy {item}")
+    if not paid.ok:
+        return paid
+    cost = ledger.transfer(seller, SINK, wholesale_total, day, f"wholesale {item}")
+    if not cost.ok:
+        return cost
+    market.take_stock(item, quantity)
+    market.add_item(key, item, quantity)
+    return success(
+        "bought", item=item, quantity=quantity,
+        paid_cents=total, balance_cents=ledger.balance(key),
+    )
+
+
+def eat(state, market, key, item):
+    """Use one food pack from the inventory to get food days back."""
+    agent, error = _living_agent(state, key)
+    if error:
+        return error
+    if item not in FOOD_ITEMS:
+        return failure(ErrorCode.INVALID_ARGUMENT, f"'{item}' is not food")
+    if agent["food_days_left"] + e.DAYS_PER_FOOD_PACK > e.HUNGER_MAX_DAYS:
+        return failure(ErrorCode.INVALID_ARGUMENT, "you are too full: the food bar would overflow")
+
+    removed = market.remove_item(key, item, 1)
+    if not removed.ok:
+        return removed
+    state.change(key, "food_days_left", e.DAYS_PER_FOOD_PACK)
+    state.change(key, "patience", e.PATIENCE_GAIN_ATE_WELL)
+    return success("ate", item=item, food_days_left=state.get(key)["food_days_left"])

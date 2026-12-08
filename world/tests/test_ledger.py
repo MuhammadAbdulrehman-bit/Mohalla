@@ -143,3 +143,9 @@ def test_money_check_raises_the_alarm_when_money_appears(ledger):
     fund(ledger, "a", 5000)
     ledger.db.execute("UPDATE accounts SET balance_cents = balance_cents + 100 WHERE name = 'a'")
     assert ledger.money_check().ok is False
+
+def test_every_good_has_a_stock_cap_and_a_shopkeeper():
+    assert set(e.SHOP_STOCK_CAP) == set(e.GOODS)
+    role_keys = {r["key"] for r in e.ROLES}
+    for item, good in e.GOODS.items():
+        assert e.SHOP_KEEPER[good["seller"]] in role_keys, item
