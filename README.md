@@ -6,7 +6,9 @@ Course project for AIDC4023 Agentic AI, Shifa Tameer-e-Millat University.
 **The one rule: the world is code, the agents are LLMs.**
 An agent can only ask for an action. Only the world engine can make it real. If it is not in the ledger, it did not happen.
 
-Full design: see the Mohalla Design Document (the team Claude Project / shared folder).
+**Status: engine v0 is done (git tag `v0`).** The engine runs a full week by itself on autopilot, and a read-only API serves it. Agents (LLM), MCP tools, and the dashboard are the next parts.
+
+Full design: see the Mohalla Design Document (put the real link or folder here).
 
 ---
 
@@ -52,7 +54,7 @@ You should see all tests pass.
 
 | Folder | What lives there | Owner |
 |---|---|---|
-| `world/` | engine, ledger, rules, economy numbers, events, tests | Muhammad Abdul Rehman |
+| `world/` | engine, ledger, rules, economy numbers, tests | Muhammad Abdul Rehman |
 | `api/` | read-only API for the dashboard | Muhammad Abdul Rehman |
 | `agents/` | personas, prompts, agent loop, memory | Arsal |
 | `mcp_server/` | tools exposed through MCP | Arsal |
@@ -75,44 +77,138 @@ LLM (Groq) <--> Agent loop (agents/, orchestrator/) --> MCP tools (mcp_server/) 
 ```
 
 - Agents see the world only through an **Observation** (a small summary of what they can see today).
-- Agents change the world only through tools that return a **ToolResult** (success or an error code).
+- Agents change the world only through actions that return a **ToolResult** (success or an error code).
 - The dashboard reads the world only through the **API**. It never touches the engine.
 
 All three shapes live in `contracts/schemas.py`.
 
 ---
 
-## 4. Team rules (so we do not clash)
+## 4. What the engine can do today
+
+All of this lives in `world/`. Every number is in `world/config/economy.py` (marked `PLACEHOLDER` when it is a first guess).
+
+| File | What it does |
+|---|---|
+| `ledger.py` | SQLite ledger: every money movement. `transfer`, `audit`, `money_check` |
+| `state.py` | each agent's hunger, wellness, patience, status, job |
+| `properties.py` | 22 apartments (2 colonies), 8 town houses, 4 shop premises |
+| `market.py` | shops (price, stock, wholesale cost) and agents' inventory |
+| `board.py` | the shared request board (only the claim is stored) |
+| `eventlog.py` | the day log: one line for every notable event |
+| `world.py` | the whole town in one object, with a seed and the current day |
+| `daily.py`, `rent.py` | the automatic morning: hunger, payday wages, rent, grace period, eviction |
+| `actions.py` | `buy`, `eat`, `give`, `skip`, `post_request`, each with checks |
+| `tick.py` | `run_day`: one whole day in the fixed order, with a saved random action order |
+| `observation.py` | `build_observation(world, key)`: what one agent sees today |
+| `snapshot.py`, `metrics.py` | read-only views and chart numbers for the API |
+| `scenario.py`, `autopilot.py`, `stubs.py` | start from a scenario file, scripted agents, `not_implemented` answers |
+
+Same seed gives exactly the same week (there is a replay test).
+
+---
+
+## 5. Quick start: run a week
+
+```python
+from world.world import World
+from world.autopilot import run_autopilot
+
+world = World(seed=1)
+run_autopilot(world, 7)           # 7 simulated days with scripted agents
+print(world.day, world.ledger.money_check())
+```
+
+Serve a finished run through the API and open the docs page:
+
+```powershell
+python -m api.serve --days 7 --seed 1 --port 8000
+```
+
+Then open `http://127.0.0.1:8000/docs`.
+
+---
+
+## 6. For the agents (Arsal): how to talk to the world
+
+Agents are named by their role key, for example `"nurse"` (see `ROLES` in `economy.py`).
+
+```python
+from world.observation import build_observation
+from world.tick import run_day
+
+obs = build_observation(world, "nurse")          # what the nurse sees today
+result = run_day(world, [
+    {"agent": "nurse", "type": "buy", "item": "food_grocery", "quantity": 1},
+    {"agent": "student", "type": "skip"},
+])
+```
+
+Actions that work today (check `apply_action` in `world/tick.py` for the exact fields):
+
+| type | fields |
+|---|---|
+| `buy` | `item`, `quantity` |
+| `eat` | `item` |
+| `give` | `target`, and either `amount_cents` or `item` (+ `quantity`) |
+| `post_request` | `amount_cents`, `claimed_severity` (1 to 5), `reason` (short, optional) |
+| `skip` | nothing |
+
+Every other action type already exists in the contracts and returns a clear `not_implemented` error until it is built.
+
+Rules the engine enforces: one action per agent per day, actions are applied in a saved random order (so a replay gives the same result), and a failed action changes nothing and returns an `error_code`.
+
+---
+
+## 7. For the dashboard (Abdul Wahab): the API
+
+Read-only. Every other method returns 405. Money is **always in cents**, so divide by 100 for display. The API allows the origins `http://localhost:5173` and `http://127.0.0.1:5173`.
+
+| Endpoint | Gives |
+|---|---|
+| `GET /health` | `ok` and the current day |
+| `GET /state` | the whole town: all agents, prices, the money check |
+| `GET /agents/{key}` | one agent, for example `/agents/nurse` |
+| `GET /agents/{key}/observation` | what that agent sees today |
+| `GET /events?day=N` | the day log (today by default) |
+| `GET /requests` | open requests on the board |
+| `GET /metrics` | Gini, top wealth share, aid given, and so on |
+
+The page `/docs` shows every endpoint and lets you try it. The machine-readable description is at `/openapi.json`, so TypeScript types can be generated from it.
+
+---
+
+## 8. Team rules (so we do not clash)
 
 1. **Money is always whole cents** (`$12` is stored as `1200`). Only the dashboard turns cents into dollars for display.
-2. **`contracts/` changes need all three people to agree.** Use a pull request and wait for both teammates to approve.
-3. **Numbers live in one place:** `world/config/economy.py`. Do not put numbers in the engine code. Anything marked `PLACEHOLDER` is a first guess and may change.
+2. **`contracts/` changes need all three people to agree.** Use a pull request, wait for both teammates to approve, and add a line to `contracts/CHANGELOG.md`.
+3. **Numbers live in one place:** `world/config/economy.py`. Do not put numbers in the engine code.
 4. **Run the tests before every push:** `python -m pytest -q`. If a test fails, do not push.
-5. **Pull before you push:** `git pull`.
+5. **Work on your own branch** and open a pull request. Keep `main` working. Pull before you push.
 6. **Never commit** `.env`, `.venv`, or database files.
 7. **Only the engine writes to the database.** Agents and the API only read.
 8. **Tell the team before you rename or delete** a shared name (a field, an error code, a tool).
 
 ---
 
-## 5. Day in the life of the simulation
+## 9. Day in the life of the simulation
 
-1. Engine does automatic things (wages, rent, illness, scheduled events).
+1. Engine does automatic things (hunger, wages and rent on payday, shelves refill, old requests expire).
 2. All agents decide at once, using tools.
-3. Engine applies the actions in a saved random order.
-4. Engine resolves theft, violence, arrests, deaths.
-5. Day log is written. The next day starts.
+3. Engine applies the actions in a saved random order (one action per agent).
+4. Engine resolves theft, violence, arrests, deaths (not built yet).
+5. Day log is written and the money check runs. The next day starts.
 
 One tick equals one simulated day. Payday is day 7 of each week.
 
 ---
 
-## 6. Where to look when something is wrong
+## 10. Where to look when something is wrong
 
 | Problem | Look in | Owner |
 |---|---|---|
 | Money is wrong, balances do not match | `world/` (ledger, engine) | Muhammad Abdul Rehman |
-| An action was rejected | the `error_code` in the ToolResult | Muhammad Abdul Rehman |
+| An action was rejected | the `error_code` in the result | Muhammad Abdul Rehman |
 | Wages, rent, or prices feel unfair | `world/config/economy.py` | Muhammad Abdul Rehman |
 | Dashboard shows wrong or old data | `api/`, then `frontend/` | Muhammad Abdul Rehman, then Abdul Wahab |
 | An agent acts strangely or repeats itself | `agents/` | Arsal |
@@ -122,12 +218,31 @@ One tick equals one simulated day. Payday is day 7 of each week.
 
 ---
 
-## 7. Status
+## 11. Known limits (v0)
+
+- The API serves a **finished run**. Live stepping, a stop button, and event injection come later.
+- Events have no id yet, so the dashboard reads them by day. A live stream needs an `id` in `WorldEvent` (a contracts change).
+- Wealth in the metrics is **cash only**. Theft and eviction counters stay 0 until those events exist.
+- The doctor has no clinic yet: it will be decided together with illness.
+- The tea stall has no premises, because the design says it has no landlord.
+- Most numbers are placeholders and will be tuned.
+
+---
+
+## 12. Status
 
 - [x] Repo base, folders, `.gitignore`, `.env.example`
 - [x] `world/config/economy.py` (all numbers, with tests)
-- [x] `contracts/schemas.py` (DRAFT, needs team agreement)
-- [x] Ledger (SQLite)
-- [x] Engine v0 (`world-v0.1`)
-- [x] API (read-only `GET` endpoints + `/docs`)
-- [ ] Agents, MCP tools, dashboard
+- [x] `contracts/schemas.py`
+- [x] Ledger, agent state, homes, rent, shops, request board
+- [x] Actions: buy, eat, give, skip, post_request
+- [x] Day tick with seeded random order, replay test
+- [x] Observation, scenario loader, autopilot, stubs
+- [x] Read-only API
+- [x] Engine v0 tag (`v0`)
+- [ ] Illness and the doctor
+- [ ] Disasters: earthquake, job loss, outbreak, price shock
+- [ ] Theft, price setting, police, violence, endings
+- [ ] Agents (LLM), MCP tools, key pool
+- [ ] Dashboard
+- [ ] Experiments and report
