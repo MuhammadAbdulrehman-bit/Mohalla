@@ -1,0 +1,110 @@
+"""orchestrator/world_graph.py — A10: the world graph in LangGraph.
+
+One day:
+    begin_day -> agents_act (parallel, Send API) -> engine_resolve -> end_day
+
+- begin_day: the engine's morning (wages, rent, hunger, restock, expiry).
+  Agents decide AFTER this, from the fresh observation.
+- agents_act: one Send per living agent into the agent subgraph. Agents run
+  in parallel; they only *propose* actions, so the order their calls finish
+  in cannot change the outcome.
+- engine_resolve: the engine applies the day's actions in its saved random
+  order (finish_day) and runs the money check.
+- end_day: log the day's summary.
+
+The graph runs ONE day per invoke. orchestrator/run.py loops it for N days.
+This respects the engine's begin_day / finish_day split (world/tick.py)
+instead of the old all-in-one run_day.
+"""
+from __future__ import annotations
+
+import operator
+from typing import Annotated, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
+
+from agents.graph import build_agent_graph, initial_agent_state
+
+
+class WorldDayState(TypedDict, total=False):
+    # "day" needs a reducer (last wins — every agent reports the same day)
+    # because 20 parallel agent subgraphs all write it back at once.
+    day: Annotated[int, lambda a, b: b]
+    actions: Annotated[dict, lambda a, b: {**a, **b}]
+    agent_results: Annotated[list, operator.add]
+    order: list
+    results: list
+    money_ok: bool
+    alive: int
+    expired_requests: list
+
+
+def build_world_graph(adapter, llm, memory=None, logger=None):
+    """Compile the one-day world graph over an agent subgraph."""
+    agent_graph = build_agent_graph(adapter, llm, memory=memory, logger=logger)
+
+    def begin_day(state: WorldDayState) -> dict:
+        morning = adapter.begin_day()
+        return {"day": morning["day"], "expired_requests": morning.get("expired_requests", [])}
+
+    def fan_out(state: WorldDayState):
+        """One Send per living agent, into the agent subgraph."""
+        return [
+            Send("agent", initial_agent_state(role_key, day=state["day"]))
+            for role_key in adapter.alive_keys()
+        ]
+
+    def engine_resolve(state: WorldDayState) -> dict:
+        actions = [state["actions"][key] for key in sorted(state.get("actions", {}))]
+        summary = adapter.finish_day(actions)
+        return {
+            "order": summary.get("order", []),
+            "results": summary.get("results", []),
+            "money_ok": summary.get("money_ok", False),
+            "alive": summary.get("alive", 0),
+        }
+
+    def end_day(state: WorldDayState) -> dict:
+        if logger is not None:
+            logger.log({
+                "kind": "day_end", "day": state["day"], "agent": None,
+                "tool": None, "arguments": {},
+                "result": {"money_ok": state.get("money_ok"),
+                           "actions": len(state.get("results", [])),
+                           "alive": state.get("alive")},
+                "tokens": 0, "seconds": 0.0, "key_used": None,
+            })
+        return {}
+
+    graph = StateGraph(WorldDayState)
+    graph.add_node("begin_day", begin_day)
+    graph.add_node("agent", agent_graph)
+    graph.add_node("engine_resolve", engine_resolve)
+    graph.add_node("end_day", end_day)
+    graph.add_edge(START, "begin_day")
+    graph.add_conditional_edges("begin_day", fan_out, {"agent": "agent"})
+    graph.add_edge("agent", "engine_resolve")
+    graph.add_edge("engine_resolve", "end_day")
+    graph.add_edge("end_day", END)
+    return graph.compile()
+
+
+def run_days(adapter, llm, days: int, memory=None, logger=None) -> list[dict]:
+    """Run N simulated days. Returns one summary per day.
+
+    Each day is one world-graph invoke (begin_day -> agents -> resolve).
+    """
+    graph = build_world_graph(adapter, llm, memory=memory, logger=logger)
+    summaries = []
+    for _ in range(days):
+        state = graph.invoke({"day": adapter.day, "actions": {}, "agent_results": []})
+        summaries.append({
+            "day": state["day"],
+            "order": state.get("order", []),
+            "results": state.get("results", []),
+            "money_ok": state.get("money_ok", False),
+            "alive": state.get("alive", 0),
+            "agent_results": state.get("agent_results", []),
+        })
+    return summaries
