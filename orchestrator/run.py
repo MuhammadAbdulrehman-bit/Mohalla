@@ -31,6 +31,8 @@ import json
 import os
 import sys
 
+from dotenv import find_dotenv, load_dotenv
+
 from agents.fake_world import FakeWorld
 from agents.logging import CallLogger
 from agents.memory import MemoryStore
@@ -44,6 +46,13 @@ from orchestrator.llm import (
     _is_auth_error,
 )
 from orchestrator.world_graph import run_days
+
+
+def _load_env() -> None:
+    """Load .env from the working directory upwards if present (never overrides shell vars)."""
+    env_file = find_dotenv(usecwd=True)
+    if env_file:
+        load_dotenv(env_file)
 
 
 def resolve_reasoning_effort(cli_value: str | None) -> str:
@@ -70,6 +79,7 @@ def build_adapter_and_llm(mode: str, seed: int, logger: CallLogger,
         from agents.adapter import RealWorldAdapter
         from world.world import World
 
+        _load_env()
         pool = KeyPool.from_env()
         if not pool:
             raise NoKeysConfigured(
@@ -113,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Groq reasoning effort: low (default) or medium. "
                              "Also settable via GROQ_REASONING_EFFORT; the CLI wins.")
     args = parser.parse_args(argv)
+    if args.mode == "groq":
+        _load_env()
 
     try:
         reasoning_effort = resolve_reasoning_effort(args.reasoning_effort)

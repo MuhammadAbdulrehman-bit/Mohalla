@@ -449,3 +449,34 @@ def test_reasoning_effort_is_a_setting(monkeypatch):
     assert GroqLLM(_MockPool()).reasoning_effort == "medium"
     with pytest.raises(ValueError):
         GroqLLM(_MockPool(), reasoning_effort="high")
+
+
+def test_build_adapter_loads_dotenv_with_agent_keys(tmp_path, monkeypatch):
+    """orchestrator.run must load .env automatically so AGENT_1..20 keys
+    and GROQ_REASONING_EFFORT work without manual shell exports."""
+    from agents.logging import CallLogger
+    from orchestrator.run import _load_env, build_adapter_and_llm, resolve_reasoning_effort
+    import os
+
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if not (k.startswith(("AGENT_", "GROQ_")))
+    }
+    monkeypatch.setattr(os, "environ", clean_env)
+
+    (tmp_path / ".env").write_text(
+        'AGENT_1="fake-a1"\nAGENT_6="fake-a6"\nGROQ_REASONING_EFFORT="medium"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    _load_env()
+    effort = resolve_reasoning_effort(None)
+    assert effort == "medium"
+
+    _, llm = build_adapter_and_llm(
+        "groq", 1, CallLogger(tmp_path / "calls.jsonl"), reasoning_effort=effort)
+    assert len(llm.pool) == 2
+    assert llm.pool.account_ids == ["account_1", "account_2"]
+    assert llm.pool.key_ids == ["AGENT 1", "AGENT 6"]
+    assert llm.reasoning_effort == "medium"
