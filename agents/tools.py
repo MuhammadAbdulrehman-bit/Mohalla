@@ -26,6 +26,39 @@ from world.stubs import STUBBED
 
 from agents.tool_lists import is_tool_offered
 
+# ---------- seller lookup (Bug 1 fix) ----------
+
+def seller_for_item(item: str, prices: list[dict] | None = None) -> str | None:
+    """Role key of the agent who sells `item`, or None if it has no seller.
+
+    Prices (from adapter.market_prices()) are the live source: their
+    "seller" is already the seller's role key in both adapters. Without
+    prices, fall back to the static economy mapping: GOODS[item]["seller"]
+    is a shop name ("grocery", "bakery", ...), SHOP_KEEPER maps it to the
+    owner's role key. "repair" has a seller in the table but is not a
+    buyable good, so it has no seller here.
+    """
+    if item == "repair" or item not in e.GOODS:
+        return None
+    if prices:
+        for row in prices:
+            if row.get("item") == item:
+                return row.get("seller")
+    return e.SHOP_KEEPER[e.GOODS[item]["seller"]]
+
+
+def own_shop_items(role_key: str, prices: list[dict] | None = None) -> list[str]:
+    """Buyable goods this agent sells itself (so it cannot buy them)."""
+    return [item for item in e.GOODS if item != "repair"
+            and seller_for_item(item, prices) == role_key]
+
+
+def buyable_items(role_key: str, prices: list[dict] | None = None) -> list[str]:
+    """Buyable goods sold by someone else (so this agent may buy them)."""
+    return [item for item in e.GOODS if item != "repair"
+            and seller_for_item(item, prices) != role_key]
+
+
 # ---------- look-up tools ----------
 
 LOOKUP_TOOL_NAMES = [
@@ -162,12 +195,14 @@ def execute_lookup(adapter, memory, obs: Observation, tool: str, args: dict | No
 
 # ---------- action tools: build (propose) only, never execute ----------
 
-def build_action(obs: Observation, action: dict) -> ToolResult:
+def build_action(obs: Observation, action: dict, prices: list[dict] | None = None) -> ToolResult:
     """Validate the shape of a proposed final action and return it as data.
 
     This does NOT apply the action. Only the engine, via finish_day, does.
+    `prices` (adapter.market_prices()) is the live seller source for the
+    own-shop buy check; without it the static economy mapping is used.
     """
-    ok, error = validate_action(obs, action)
+    ok, error = validate_action(obs, action, prices=prices)
     if not ok:
         return failure(ErrorCode.INVALID_ARGUMENT, error)
     return success("action proposed", action={**action, "agent": obs.role_key})
@@ -182,11 +217,14 @@ def stubbed_action(kind: str) -> ToolResult:
 
 # ---------- validator (A2/A3: the retry loop) ----------
 
-def validate_action(obs: Observation, action: dict | None) -> tuple[bool, str]:
+def validate_action(obs: Observation, action: dict | None,
+                    prices: list[dict] | None = None) -> tuple[bool, str]:
     """Check a proposed final action against the observation.
 
     Returns (True, "") or (False, "why not"). Checks only what the agent can
     know from its observation; the engine re-checks everything at apply time.
+    `prices` (adapter.market_prices()) is the live seller source for the
+    own-shop buy check; without it the static economy mapping is used.
     """
     if not isinstance(action, dict):
         return False, "action must be an object"
@@ -206,6 +244,11 @@ def validate_action(obs: Observation, action: dict | None) -> tuple[bool, str]:
             return False, f"'{item}' cannot be bought this way"
         if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
             return False, "quantity must be a whole number above zero"
+        seller = seller_for_item(item, prices)
+        if seller is not None and seller == obs.role_key:
+            return False, (f"you cannot buy '{item}' from your own shop: "
+                           f"you sell it. Buy from another shop instead "
+                           f"({', '.join(buyable_items(obs.role_key, prices))}).")
         return True, ""
     if kind == "eat":
         item = action.get("item")

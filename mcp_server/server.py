@@ -92,7 +92,10 @@ def _act(role_key: str, action: dict) -> dict:
     if kind not in obs.available_tools:
         return _error(ErrorCode.TOOL_NOT_AVAILABLE,
                       f"'{kind}' is not offered to {role_key} today")
-    result = build_action(obs, {**action, "agent": role_key})
+    # Live market prices are the seller source for the own-shop buy check
+    # (Bug 1 fix); the static economy mapping is the fallback.
+    result = build_action(obs, {**action, "agent": role_key},
+                          prices=adapter.market_prices())
     return result.model_dump(mode="json")
 
 

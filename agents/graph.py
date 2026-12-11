@@ -78,7 +78,8 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         persona = get_persona(role_key)
         if not needs_decision(obs):
             final = default_action(obs, adapter.market_prices())
-            logger.action(day=obs.day, agent=role_key, action=final)
+            # No action log line here: the action has not run yet. The world
+            # graph logs it once, after the engine applies it (Bug 3 fix).
             return {
                 "day": obs.day,
                 "observation": obs.model_dump(),
@@ -167,7 +168,9 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
     def validator(state: AgentState) -> dict:
         obs = _obs(state)
         candidate = state.get("candidate_action")
-        ok, error = validate_action(obs, candidate)
+        # Live market prices are the seller source for the own-shop buy
+        # check (Bug 1 fix); the static economy mapping is the fallback.
+        ok, error = validate_action(obs, candidate, prices=adapter.market_prices())
         if ok:
             return {"validation_error": None, "route": "commit"}
         retries = state.get("validation_retries", 0)
@@ -190,7 +193,8 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         # The engine keys actions by agent; force it — an LLM reply may omit
         # it or name the wrong agent.
         final = {**final, "agent": role_key, "type": final.get("type", "skip")}
-        logger.action(day=state["day"], agent=role_key, action=final)
+        # No action log line here: the action has not run yet. The world
+        # graph logs it once, after the engine applies it (Bug 3 fix).
         return {
             "final_action": final,
             "actions": {role_key: final},

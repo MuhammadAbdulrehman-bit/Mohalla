@@ -80,6 +80,23 @@ def test_action_tool_rejects_an_invalid_proposal():
     assert result["error_code"] == "invalid_argument"
 
 
+def test_act_buy_rejects_own_shop_for_every_seller():
+    """Bug 1 (MCP path): _act uses the same seller check as the validator,
+    so a shopkeeper cannot propose buying from their own shop via MCP."""
+    for owner, item in [("grocery_owner", "food_grocery"),
+                        ("bakery_owner", "food_bread"),
+                        ("bakery_owner", "cake"),
+                        ("tea_stall_owner", "food_cooked")]:
+        result = _call("act_buy", {"role_key": owner, "item": item, "quantity": 1})
+        assert result["ok"] is False, (owner, item, result)
+        assert result["error_code"] == "invalid_argument"
+        assert "own shop" in result["message"], (owner, item, result)
+    # A non-owner buying the same item is fine.
+    result = _call("act_buy", {"role_key": "nurse", "item": "food_grocery",
+                               "quantity": 1})
+    assert result["ok"] is True
+
+
 def test_unknown_agent_is_reported():
     result = _call("get_observation", {"role_key": "no_such_agent"})
     assert result["ok"] is False

@@ -60,10 +60,18 @@ class CallLogger:
         })
 
     def action(self, *, day: int, agent: str, action: dict, ok: bool | None = None,
-               error_code: str | None = None) -> None:
+               error_code: str | None = None, message: str = "") -> None:
+        """One action line, written AFTER the engine runs the action.
+
+        ok is True/False from the engine result — never None in a finished
+        line. Callers must not log an action before the engine runs it:
+        orchestrator/world_graph.py engine_resolve is the only place that
+        logs kind="action", joining each engine result with the original
+        action dict (Bug 3 fix).
+        """
         self.log({
             "kind": "action", "day": day, "agent": agent,
             "tool": action.get("type"), "arguments": action,
-            "result": {"ok": ok, "error_code": error_code},
+            "result": {"ok": ok, "error_code": error_code, "message": message},
             "tokens": 0, "seconds": 0.0, "key_used": None,
         })

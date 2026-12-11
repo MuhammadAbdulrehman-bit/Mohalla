@@ -58,6 +58,23 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
     def engine_resolve(state: WorldDayState) -> dict:
         actions = [state["actions"][key] for key in sorted(state.get("actions", {}))]
         summary = adapter.finish_day(actions)
+        # Bug 3 fix: log each action ONCE, here, after the engine ran it,
+        # joining the engine result (ok / error_code / message) with the
+        # original action dict so the full arguments are kept. This is the
+        # only place action lines are written — the agent graph no longer
+        # logs actions before the engine runs them, so ok is never None.
+        # Skip-turn default actions reach here through state["actions"] too,
+        # so they get a real result line the same way.
+        if logger is not None:
+            by_agent = {a.get("agent"): a for a in actions}
+            for result in summary.get("results", []):
+                action = by_agent.get(result.get("agent")) or {
+                    "agent": result.get("agent"), "type": result.get("type")}
+                logger.action(day=summary.get("day", state["day"]),
+                              agent=result.get("agent"), action=action,
+                              ok=result.get("ok"),
+                              error_code=result.get("error_code"),
+                              message=result.get("message", ""))
         return {
             "order": summary.get("order", []),
             "results": summary.get("results", []),

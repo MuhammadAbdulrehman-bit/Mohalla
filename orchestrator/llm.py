@@ -12,7 +12,9 @@ Design (§12.7): load balancing with rate limits, not CPU scheduling.
 - Daily budget per key (default 400,000 tokens — PLACEHOLDER, tune from the
   Groq console; see agents/README.md).
 - Every call logs which key served it (as "key_1".."key_4" only), tokens,
-  wait time and retries. A key VALUE is never logged, stored in a log, or
+  wait time and retries — logged once, by the agent graph's plan() from
+  the _usage decide() returns, never inside decide() itself (see the
+  Bug 2 fix in agents/README.md). A key VALUE is never logged, stored in a log, or
   printed. Keys come from the environment / .env only.
 
 The pool works gracefully with ZERO keys configured: from_env() returns an
@@ -309,12 +311,30 @@ class GroqLLM:
     def _prompt(self, obs, persona: dict, tool_history: list, error: str | None) -> str:
         from agents.personas import persona_prompt
         from agents.tool_lists import tools_for_observation
+        from agents.tools import buyable_items, own_shop_items
 
         lines = [
             persona_prompt(persona),
             "",
             "Today you see (JSON):",
             obs.model_dump_json(),
+            "",
+        ]
+        # Own-shop rule (Bug 1 fix): the engine rejects buying from your own
+        # shop, so say so up front instead of letting the LLM discover it
+        # by rejection. Seller mapping is static in v0 (economy SHOP_KEEPER).
+        own = own_shop_items(obs.role_key)
+        can_buy = buyable_items(obs.role_key)
+        if own:
+            lines.append(
+                f"You run a shop: you sell {', '.join(own)}. You CANNOT buy "
+                f"those from your own shop — the engine will reject it. "
+                f"You can buy these from other shops: {', '.join(can_buy)}.")
+        else:
+            lines.append(
+                f"You do not sell any buyable goods, so you can buy any of: "
+                f"{', '.join(can_buy)}.")
+        lines.extend([
             "",
             "Tools you may use today: " + ", ".join(tools_for_observation(obs)),
             "Rules: up to 3 rounds of look-ups, then ONE final action for the day. "
@@ -323,7 +343,7 @@ class GroqLLM:
             '  {"lookups": [{"tool": "...", "args": {...}}, ...]}',
             '  {"action": {"type": "buy", "item": "food_grocery", "quantity": 1}}',
             "Action types available today: buy, eat, give, post_request, skip.",
-        ]
+        ])
         if tool_history:
             lines.append("")
             lines.append("Look-up results so far (JSON):")
@@ -341,7 +361,6 @@ class GroqLLM:
                 "GROQ_API_KEY_1 (up to GROQ_API_KEY_4)."
             )
         prompt = self._prompt(obs, persona, tool_history, error)
-        started = time.monotonic()
 
         def _invoke(key_id: str, secret: str):
             from langchain_groq import ChatGroq
@@ -369,10 +388,11 @@ class GroqLLM:
             return _parse_decision(str(response.content)), tokens
 
         decision, tokens, key_id = self.pool.call(_invoke, priority=1)
-        seconds = time.monotonic() - started
-        if self.logger is not None:
-            self.logger.llm_call(day=obs.day, agent=obs.role_key, seconds=seconds,
-                                 tokens=tokens, key_id=key_id, model=self.model)
+        # No log line here: agents/graph.py plan() is the sole llm_call
+        # logger (Bug 2 fix — logging here too wrote a duplicate line for
+        # the same call, with the same tokens). _usage carries the real
+        # values up to plan() so the single line is still accurate.
+        # self.logger is kept only for constructor compatibility.
         decision["_usage"] = {"tokens": tokens, "key_id": key_id, "model": self.model}
         return decision
 

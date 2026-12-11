@@ -93,6 +93,39 @@ python -m mcp_server.server --real     # stdio, real engine v0
   call goes through the engine's own `World.lock`, because the shared SQLite
   connection cannot be touched from several threads at once.
 
+## Fixes after the first Groq run (branch agents/v0)
+
+- **Bug 1 — shop owner buying from their own shop.** Cause: the
+  validator only checked the item was a good and the quantity was
+  positive; it never checked who sells the item, so a shopkeeper's
+  own-shop buy passed validation and only failed at the engine
+  (`invalid_argument`). The Groq prompt never said which items were
+  the agent's own, either. Fix: `validate_action` now rejects a buy
+  when the seller (from live market prices, else the economy
+  `SHOP_KEEPER` mapping) is the buyer — for every seller, not just
+  grocery (`food_grocery`, `food_bread`/`cake`, `food_cooked`; the
+  pharmacist sells no buyable good in v0 and `repair` is unbuyable
+  for everyone). The same check runs in the agent graph and the MCP
+  `act_buy`, and the Groq prompt now tells a shopkeeper what it
+  sells and what it may buy instead. Shopkeepers can still buy from
+  other shops.
+- **Bug 2 — duplicate `llm_call` lines.** Cause: double logging of
+  one real API call — `GroqLLM.decide()` logged `llm_call` itself,
+  and the agent graph's `plan()` logged it again from `_usage`
+  (same tokens). Stub runs hid it because StubLLM does not log.
+  Fix: `plan()` is now the sole `llm_call` logger; `decide()` logs
+  nothing and only returns `_usage` (tokens/key/model) for `plan()`
+  to log.
+- **Bug 3 — action lines always showed `"ok": null`.** Cause: the
+  agent graph logged the action in `perceive`/`commit` *before*
+  the engine ran it, with the default `ok=None`, and the engine's
+  `finish_day` results were never fed back into the logger. Fix:
+  the agent graph logs no action lines at all; the world graph's
+  `engine_resolve` logs each action once, *after* `finish_day`,
+  joining the engine result (`ok`, `error_code`, `message`) with
+  the original action dict. Exactly one action line per agent per
+  day, `ok` always True/False, including skip-turn default actions.
+
 ## Decisions where the design doc was ambiguous
 
 - **Personas have no personal names/ages/genders.** The design bans

@@ -121,6 +121,25 @@ def test_invalid_action_then_valid_action_is_accepted(tmp_path):
     assert state["validation_retries"] == 1
 
 
+def test_own_shop_buy_is_rejected_by_validator_then_retried(tmp_path):
+    """Bug 1: a shopkeeper proposing an own-shop buy gets it rejected by
+    the validator (with the seller check) and retries with a valid action,
+    instead of the buy reaching the engine and failing there."""
+    world = FakeWorld()
+    llm = ScriptedLLM([
+        {"action": {"agent": "grocery_owner", "type": "buy",
+                    "item": "food_grocery", "quantity": 1}},
+        {"action": {"agent": "grocery_owner", "type": "skip"}},
+    ])
+    state = _run("grocery_owner", llm, world=world,
+                 logger=CallLogger(tmp_path / "calls.jsonl"))
+    # Two LLM calls and one retry prove the first (own-shop) proposal was
+    # rejected by the validator; otherwise it would have been accepted.
+    assert llm.calls == 2
+    assert state["validation_retries"] == 1
+    assert state["final_action"]["type"] == "skip"
+
+
 # ---------- reflect / memory ----------
 
 def test_reflect_stores_a_memory(tmp_path):

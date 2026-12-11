@@ -138,3 +138,78 @@ def test_parse_decision_accepts_action_and_lookups():
 def test_parse_decision_falls_back_to_skip_on_garbage():
     assert _parse_decision("I think we should just wait.") == {"action": {"type": "skip"}}
     assert _parse_decision("") == {"action": {"type": "skip"}}
+
+
+# ---------- Bug 2: one llm_call line per real API call ----------
+
+class _MockPool:
+    """Stands in for KeyPool.call: returns a canned decision and token
+    count without ever calling ChatGroq (no keys, no network)."""
+
+    def __bool__(self):
+        return True
+
+    def call(self, fn, *, priority=0, timeout=60, acquire_timeout=120,
+             max_retries=3):
+        return {"action": {"type": "skip"}}, 123, "key_2"
+
+
+def _read_lines(path):
+    import json
+
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def test_groq_prompt_tells_shopkeeper_it_cannot_buy_its_own_goods():
+    """Bug 1 (prompt): a shopkeeper is told which goods are its own and
+    that it cannot buy them, and which goods it can buy instead."""
+    from agents.fake_world import FakeWorld
+    from agents.personas import get_persona
+    from orchestrator.llm import GroqLLM
+
+    llm = GroqLLM(_MockPool())
+    world = FakeWorld()
+    prompt = llm._prompt(world.observation("grocery_owner"),
+                         get_persona("grocery_owner"), [], None)
+    assert "food_grocery" in prompt
+    assert "CANNOT buy" in prompt
+    assert "food_bread" in prompt  # a good it may buy from another shop
+    nurse_prompt = llm._prompt(world.observation("nurse"),
+                               get_persona("nurse"), [], None)
+    assert "do not sell any buyable goods" in nurse_prompt
+
+
+def test_groq_llm_logs_exactly_one_llm_call_line_through_agent_graph(tmp_path):
+    """Bug 2: GroqLLM.decide() used to log llm_call itself AND the agent
+    graph's plan() logged it again from _usage — two lines for one real
+    call, same tokens. Now decide() logs nothing and plan() is the sole
+    logger, so one decide through the graph writes exactly one line,
+    with the mocked tokens/key."""
+    from agents.fake_world import FakeWorld
+    from agents.graph import build_agent_graph, initial_agent_state
+    from agents.logging import CallLogger
+    from agents.personas import get_persona
+    from orchestrator.llm import GroqLLM
+
+    path = tmp_path / "calls.jsonl"
+    logger = CallLogger(path)
+    llm = GroqLLM(_MockPool(), logger=logger)
+
+    # decide() alone: no log line at all, but _usage still carries tokens.
+    world = FakeWorld()
+    decision = llm.decide(world.observation("nurse"), get_persona("nurse"), [])
+    assert decision["_usage"] == {"tokens": 123, "key_id": "key_2",
+                                  "model": "openai/gpt-oss-120b"}
+    assert _read_lines(path) == []
+
+    # One decide through the agent graph: exactly one llm_call line.
+    graph = build_agent_graph(FakeWorld(), llm, logger=logger)
+    state = graph.invoke(initial_agent_state("nurse"))
+    assert state["final_action"]["type"] == "skip"
+    llm_lines = [l for l in _read_lines(path) if l["kind"] == "llm_call"]
+    assert len(llm_lines) == 1, _read_lines(path)
+    assert llm_lines[0]["agent"] == "nurse"
+    assert llm_lines[0]["tokens"] == 123
+    assert llm_lines[0]["key_used"] == "key_2"

@@ -9,8 +9,11 @@ from agents.tool_lists import (
     tools_for_observation,
 )
 from agents.tools import (
+    buyable_items,
     compute_safe_donation,
     execute_lookup,
+    own_shop_items,
+    seller_for_item,
     stubbed_action,
     validate_action,
 )
@@ -97,6 +100,57 @@ def test_validator_rejects_future_actions_in_v0():
 def test_validator_rejects_eating_food_not_carried():
     obs = _obs()
     assert not validate_action(obs, {"type": "eat", "item": "food_grocery"})[0]
+
+
+# ---------- Bug 1: shop owner buying from their own shop ----------
+
+OWN_SHOP_PAIRS = [
+    ("grocery_owner", "food_grocery"),
+    ("bakery_owner", "food_bread"),
+    ("bakery_owner", "cake"),
+    ("tea_stall_owner", "food_cooked"),
+]
+
+
+def test_seller_for_item_uses_live_prices_and_static_fallback():
+    prices = FakeWorld().market_prices()
+    for owner, item in OWN_SHOP_PAIRS:
+        assert seller_for_item(item, prices) == owner
+        assert seller_for_item(item) == owner  # no prices: economy mapping
+    assert seller_for_item("food_grocery", prices) == "grocery_owner"
+    assert seller_for_item("repair") is None  # not a buyable good
+    assert own_shop_items("grocery_owner") == ["food_grocery"]
+    assert own_shop_items("bakery_owner") == ["food_bread", "cake"]
+    # Pharmacist sells medicine (no GOODS item in v0) and the hardware
+    # owner sells only the unbuyable repair service: neither has a
+    # buyable own-shop item, so neither is blocked from buying food.
+    assert own_shop_items("pharmacist") == []
+    assert own_shop_items("hardware_owner") == []
+    assert "food_grocery" in buyable_items("bakery_owner")
+
+
+def test_validator_rejects_buying_from_own_shop_for_every_seller():
+    prices = FakeWorld().market_prices()
+    for owner, item in OWN_SHOP_PAIRS:
+        obs = _obs(role=owner)
+        for prices_arg in (prices, None):  # live prices and static fallback
+            ok, error = validate_action(
+                obs, {"type": "buy", "item": item, "quantity": 1},
+                prices=prices_arg)
+            assert not ok, (owner, item, prices_arg)
+            assert "own shop" in error, (owner, item, error)
+        # The same item bought by a non-owner is fine.
+        other = _obs(role="nurse")
+        assert validate_action(
+            other, {"type": "buy", "item": item, "quantity": 1},
+            prices=prices)[0], (owner, item)
+    # Pharmacist and hardware owner may buy food from other shops.
+    assert validate_action(
+        _obs(role="pharmacist"),
+        {"type": "buy", "item": "food_grocery", "quantity": 1})[0]
+    assert validate_action(
+        _obs(role="hardware_owner"),
+        {"type": "buy", "item": "food_bread", "quantity": 1})[0]
 
 
 # ---------- tool lists (A5) ----------
