@@ -32,7 +32,7 @@ from agents.logging import CallLogger
 from agents.memory import MemoryStore
 from agents.personas import get_persona
 from agents.tool_lists import tools_for_observation
-from agents.tools import execute_lookup, validate_action
+from agents.tools import ACTION_TOOL_NAMES, execute_lookup, validate_action
 from contracts.schemas import Observation
 
 MAX_LOOKUP_ROUNDS = 3
@@ -115,6 +115,20 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         lookups = decision.get("lookups") if isinstance(decision, dict) else None
         action = decision.get("action") if isinstance(decision, dict) else None
         if lookups:
+            # A look-up entry naming an action tool (buy/eat/give/...) is
+            # not a look-up: the model meant it as its final action. Treat
+            # it as the candidate action so it goes through the validator
+            # (own-shop buys etc. are still rejected there).
+            action_entry = next(
+                (lk for lk in lookups
+                 if isinstance(lk, dict) and lk.get("tool") in ACTION_TOOL_NAMES),
+                None)
+            if action_entry is not None:
+                args = action_entry.get("args") or {}
+                if not isinstance(args, dict):
+                    args = {}
+                return {"candidate_action": {"type": action_entry["tool"], **args},
+                        "llm_calls": llm_calls, "route": "validator"}
             used = state.get("lookups_used", 0)
             rounds = state.get("rounds_used", 0)
             if rounds >= MAX_LOOKUP_ROUNDS or used + len(lookups) > MAX_LOOKUPS_PER_DAY:

@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from orchestrator.llm import (
+    DailyBudgetExhausted,
     KeyPool,
     KeyPoolExhausted,
     NoKeysConfigured,
@@ -39,13 +40,13 @@ def test_empty_pool_reports_no_keys():
 def test_from_env_reads_four_keys_and_ignores_blanks():
     pool = KeyPool.from_env({"GROQ_API_KEY_1": "k1", "GROQ_API_KEY_2": "",
                              "GROQ_API_KEY_3": "k3"})
-    assert pool.key_ids == ["key_1", "key_2"]  # blanks dropped, ids stay compact
+    assert pool.key_ids == ["AGENT 1", "AGENT 2"]  # blanks dropped, ids stay compact
     assert len(pool) == 2
 
 
 def test_from_env_accepts_a_single_groq_api_key():
     pool = KeyPool.from_env({"GROQ_API_KEY": "only-one"})
-    assert pool.key_ids == ["key_1"]
+    assert pool.key_ids == ["AGENT 1"]
 
 
 def test_key_secrets_never_appear_in_repr():
@@ -58,15 +59,18 @@ def test_key_secrets_never_appear_in_repr():
 
 def test_most_headroom_key_is_picked():
     pool = KeyPool(["k1", "k2"])
-    pool.call(_ok_fn(tokens=5000))  # first call lands on key_1
-    # key_1 has used 5000 of its 60s tokens; key_2 has full headroom.
+    pool.call(_ok_fn(tokens=5000))  # first call lands on AGENT 1
+    # AGENT 1 has used 5000 of its 60s tokens; AGENT 2 has full headroom.
     _, _, key_id = pool.call(_ok_fn(tokens=0))
-    assert key_id == "key_2"
+    assert key_id == "AGENT 2"
 
 
-def test_rate_limit_cools_the_key_and_work_moves_on():
-    pool = KeyPool(["k1", "k2"])
-    # Fail once on key_1 with a rate limit: pool must retry on key_2.
+def test_rate_limit_cools_the_account_and_work_moves_to_another_account():
+    # 429s are per account (organization), so the failing account cools
+    # down and the retry goes to a different account. With one account
+    # the pool would have to wait out the cooldown instead.
+    pool = KeyPool(accounts=[["k1"], ["k2"]])
+    # Fail once on account_1 with a rate limit: pool must retry on account_2.
     attempts = {"n": 0}
 
     def flaky(key_id, secret):
@@ -77,8 +81,11 @@ def test_rate_limit_cools_the_key_and_work_moves_on():
 
     result, _, key_id = pool.call(flaky, max_retries=3)
     assert result == "ok"
-    assert key_id == "key_2"
+    assert key_id == "AGENT 2"
     assert attempts["n"] == 2
+    assert pool.stats()["rate_limit_hits"] == 1
+    assert pool.stats()["accounts"][0]["rate_limit_hits"] == 1
+    assert pool.stats()["accounts"][1]["rate_limit_hits"] == 0
 
 
 def test_auth_errors_are_not_retried():
@@ -94,11 +101,14 @@ def test_auth_errors_are_not_retried():
     assert attempts["n"] == 1
 
 
-def test_daily_budget_removes_a_key_for_the_day():
+def test_daily_budget_exhaustion_stops_the_run():
+    # Daily budget is per account now. Once the only account is over
+    # budget, the next call raises DailyBudgetExhausted — never a silent
+    # skip/default, and never KeyPoolExhausted (which is for timeouts).
     pool = KeyPool(["only"], daily_budget=100)
     pool.call(_ok_fn(tokens=60))
     pool.call(_ok_fn(tokens=60))  # daily total now 120 > 100
-    with pytest.raises(KeyPoolExhausted):
+    with pytest.raises(DailyBudgetExhausted):
         pool.call(_ok_fn(), acquire_timeout=0.5)
 
 
@@ -124,7 +134,7 @@ def test_in_flight_limit_blocks_a_second_call():
 def test_call_returns_result_tokens_and_key_id():
     pool = KeyPool(["k1"])
     result, tokens, key_id = pool.call(_ok_fn("hello", 42))
-    assert (result, tokens, key_id) == ("hello", 42, "key_1")
+    assert (result, tokens, key_id) == ("hello", 42, "AGENT 1")
 
 
 # ---------- decision parsing (GroqLLM helper) ----------
@@ -150,8 +160,8 @@ class _MockPool:
         return True
 
     def call(self, fn, *, priority=0, timeout=60, acquire_timeout=120,
-             max_retries=3):
-        return {"action": {"type": "skip"}}, 123, "key_2"
+             max_retries=3, estimate_tokens=0):
+        return {"action": {"type": "skip"}}, 123, "AGENT 2"
 
 
 def _read_lines(path):
@@ -200,7 +210,7 @@ def test_groq_llm_logs_exactly_one_llm_call_line_through_agent_graph(tmp_path):
     # decide() alone: no log line at all, but _usage still carries tokens.
     world = FakeWorld()
     decision = llm.decide(world.observation("nurse"), get_persona("nurse"), [])
-    assert decision["_usage"] == {"tokens": 123, "key_id": "key_2",
+    assert decision["_usage"] == {"tokens": 123, "key_id": "AGENT 2",
                                   "model": "openai/gpt-oss-120b"}
     assert _read_lines(path) == []
 
@@ -212,4 +222,230 @@ def test_groq_llm_logs_exactly_one_llm_call_line_through_agent_graph(tmp_path):
     assert len(llm_lines) == 1, _read_lines(path)
     assert llm_lines[0]["agent"] == "nurse"
     assert llm_lines[0]["tokens"] == 123
-    assert llm_lines[0]["key_used"] == "key_2"
+    assert llm_lines[0]["key_used"] == "AGENT 2"
+
+
+# ---------- 429 fix: AGENT_1..20, per-account tracking, pacing ----------
+
+class _FakeClock:
+    """A clock the test controls: sleep() advances it instantly, so
+    pacing/cooldown waits take no real time."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += max(0.0, seconds)
+
+
+def _agent_env():
+    """20 fake keys, AGENT_1..20."""
+    return {f"AGENT_{n}": f"secret-{n}" for n in range(1, 21)}
+
+
+def test_agent_env_parses_twenty_keys_into_four_accounts_of_five():
+    pool = KeyPool.from_env(_agent_env())
+    assert pool.account_ids == ["account_1", "account_2", "account_3", "account_4"]
+    assert len(pool) == 20
+    stats = pool.stats()
+    assert [len(a["key_ids"]) for a in stats["accounts"]] == [5, 5, 5, 5]
+    assert stats["accounts"][0]["key_ids"] == ["AGENT 1", "AGENT 2", "AGENT 3", "AGENT 4", "AGENT 5"]
+    assert stats["accounts"][1]["key_ids"][0] == "AGENT 6"
+    assert stats["accounts"][2]["key_ids"][0] == "AGENT 11"
+    assert stats["accounts"][3]["key_ids"][-1] == "AGENT 20"
+
+
+def test_account_tokens_are_shared_across_its_keys():
+    """Tokens are tracked per account, not per key: a call on any key of
+    account 1 counts against account 1's 60 s window and daily total,
+    and leaves the other accounts untouched."""
+    pool = KeyPool.from_env(_agent_env())
+    pool.call(_ok_fn(tokens=5000))
+    stats = pool.stats()
+    assert stats["accounts"][0]["tokens_last_60s"] == 5000
+    assert stats["accounts"][0]["tokens_today"] == 5000
+    assert stats["total_tokens"] == 5000
+    for acct in stats["accounts"][1:]:
+        assert acct["tokens_last_60s"] == 0
+        assert acct["tokens_today"] == 0
+
+
+def test_explicit_account_lists_override_agent_blocks():
+    """If the AGENT-block order is wrong, GROQ_ACCOUNT_n_KEYS lines fix
+    the mapping without code changes — they win over AGENT_n grouping."""
+    env = _agent_env()
+    env["GROQ_ACCOUNT_1_KEYS"] = "x-secret-11,x-secret-12"
+    env["GROQ_ACCOUNT_2_KEYS"] = "x-secret-1"
+    pool = KeyPool.from_env(env)
+    assert pool.account_ids == ["account_1", "account_2"]
+    assert len(pool) == 3
+    # Labels stay AGENT-numbered in flattened order, never the key value.
+    assert pool.key_ids == ["AGENT 1", "AGENT 2", "AGENT 3"]
+    assert "x-secret-11" not in repr(pool._keys)
+
+
+def test_legacy_keys_still_work_as_account_one():
+    pool = KeyPool.from_env({"GROQ_API_KEY_1": "k1", "GROQ_API_KEY_2": "k2"})
+    assert pool.account_ids == ["account_1"]
+    assert pool.key_ids == ["AGENT 1", "AGENT 2"]
+
+
+def test_pacing_waits_until_the_60s_window_slides():
+    """Pacing cap is 80% of 8000 = 6400 tokens/account/60 s. With 6000
+    already used, a 1000-token call cannot go out until the window
+    slides; the fake clock shows the wait happened and no call was sent
+    early."""
+    clock = _FakeClock()
+    pool = KeyPool(accounts=[["k1"]], clock=clock, sleep=clock.sleep)
+    pool.call(_ok_fn(tokens=6000))  # 6000 used at t=0
+    assert clock.now == 0.0
+    result, tokens, key_id = pool.call(_ok_fn("paced", 10), estimate_tokens=1000)
+    assert result == "paced"
+    # The 6000-token entry only leaves the window at t=60.
+    assert clock.now >= 60.0, clock.now
+    assert pool.stats()["accounts"][0]["tokens_today"] == 6010
+
+
+def test_pacing_reservation_stops_parallel_calls_overshooting():
+    """The estimate is reserved on acquire: two parallel calls that
+    would together exceed the cap cannot both go out at once."""
+    clock = _FakeClock()
+    pool = KeyPool(accounts=[["k1"], ["k2"]], clock=clock, sleep=clock.sleep)
+    # Fill account_1 to 6000 via a direct call, then a second call with a
+    # 1000-token estimate must go to account_2 (room there), not overshoot
+    # account_1. (One key per account here, so account_2's key is AGENT 2.)
+    pool.call(_ok_fn(tokens=6000))
+    _, _, key_id = pool.call(_ok_fn("ok", 0), estimate_tokens=1000)
+    assert key_id == "AGENT 2"  # the key of account_2
+
+
+def test_fake_429_retries_without_crashing_or_defaulting():
+    """FAKE 429: the call fails twice with 'retry after 2s', then
+    succeeds. The pool must wait the requested time, count both 429s,
+    and return the real result — never crash, never fall back to a
+    default action (there is no default anywhere in this path)."""
+    clock = _FakeClock()
+    pool = KeyPool(accounts=[["k1"]], clock=clock, sleep=clock.sleep)
+    attempts = {"n": 0}
+
+    def flaky(key_id, secret):
+        attempts["n"] += 1
+        if attempts["n"] <= 2:
+            raise RuntimeError("429 rate limit exceeded, retry after 2s")
+        return "real-result", 25
+
+    result, tokens, key_id = pool.call(flaky)
+    assert result == "real-result"
+    assert tokens == 25
+    assert attempts["n"] == 3
+    stats = pool.stats()
+    assert stats["rate_limit_hits"] == 2
+    assert stats["accounts"][0]["rate_limit_hits"] == 2
+    # Each retry waited the requested 2 s (plus jitter), so the fake
+    # clock advanced at least 4 s in total.
+    assert clock.now >= 4.0, clock.now
+
+
+def test_429_retry_does_not_count_toward_the_invoke_timeout():
+    """Waiting for a 429 cooldown happens in acquire(), before the
+    invoke timeout starts — so a call that waits 30 s for a cooldown and
+    then takes 1 s to run does not trip a 60 s invoke timeout."""
+    clock = _FakeClock()
+    pool = KeyPool(accounts=[["k1"]], clock=clock, sleep=clock.sleep)
+    attempts = {"n": 0}
+
+    def flaky(key_id, secret):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("429 rate limit, try again in 30 seconds")
+        return "ok", 5
+
+    result, _, _ = pool.call(flaky, timeout=60)
+    assert result == "ok"
+    assert clock.now >= 30.0, clock.now
+
+
+def test_stats_reports_total_tokens_and_429s_per_account():
+    pool = KeyPool(accounts=[["k1"], ["k2"]])
+    pool.call(_ok_fn(tokens=100))
+    stats = pool.stats()
+    assert stats["total_tokens"] == 100
+    assert stats["rate_limit_hits"] == 0
+    assert stats["accounts"][0]["tokens_today"] == 100
+    assert stats["daily_budget_exhausted"] is False
+
+
+# ---------- buy-as-look-up ----------
+
+def test_parse_decision_accepts_buy_inside_lookups_as_final_action():
+    """The model keeps calling "buy" as a look-up tool. A lookups entry
+    naming an action tool is accepted as the final action — still
+    validated downstream, never executed as a look-up."""
+    assert _parse_decision(
+        '{"lookups": [{"tool": "buy", "args": {"item": "food_grocery", "quantity": 1}}]}'
+    ) == {"action": {"type": "buy", "item": "food_grocery", "quantity": 1}}
+    # Real look-ups are untouched.
+    assert _parse_decision(
+        '{"lookups": [{"tool": "compute_runway", "args": {}}]}'
+    ) == {"lookups": [{"tool": "compute_runway", "args": {}}]}
+
+
+def test_execute_lookup_refuses_action_tools():
+    """execute_lookup must never run buy/eat/give as a look-up."""
+    from agents.fake_world import FakeWorld
+    from agents.memory import MemoryStore
+    from agents.tools import execute_lookup
+    from contracts.schemas import ErrorCode
+
+    world = FakeWorld()
+    obs = world.observation("nurse")
+    for tool in ["buy", "eat", "give", "post_request", "skip"]:
+        result = execute_lookup(world, MemoryStore(), obs, tool,
+                                {"item": "food_grocery", "quantity": 1})
+        assert not result.ok, tool
+        assert result.error_code == ErrorCode.TOOL_NOT_AVAILABLE, tool
+
+
+def test_prompt_separates_lookups_from_final_action():
+    """The prompt must have two clearly separated sections, keep the
+    persona, the observation, and the look-up history, and must not list
+    buy as a look-up."""
+    from agents.fake_world import FakeWorld
+    from agents.personas import get_persona
+    from orchestrator.llm import GroqLLM
+
+    llm = GroqLLM(_MockPool())
+    world = FakeWorld()
+    obs = world.observation("nurse")
+    history = [{"tool": "compute_runway",
+                "result": {"ok": True, "message": "runway computed", "data": {}}}]
+    prompt = llm._prompt(obs, get_persona("nurse"), history, None)
+    assert "LOOK-UP tools" in prompt
+    assert "FINAL ACTION" in prompt
+    assert "are NOT look-ups" in prompt
+    # Nothing cut that matters: persona, world state, history all present.
+    assert get_persona("nurse")["summary"] in prompt
+    assert obs.model_dump_json() in prompt
+    assert "runway computed" in prompt
+    # buy appears only in the final-action section, not the look-up list.
+    lookup_section = prompt.split("LOOK-UP tools")[1].split("FINAL ACTION")[0]
+    assert "buy" not in lookup_section
+    assert "buy" in prompt.split("FINAL ACTION")[1]
+
+
+# ---------- reasoning effort ----------
+
+def test_reasoning_effort_is_a_setting(monkeypatch):
+    """low by default, medium from the env, invalid values rejected —
+    never hard-coded inside decide()."""
+    from orchestrator.llm import GroqLLM
+
+    assert GroqLLM(_MockPool()).reasoning_effort == "low"
+    assert GroqLLM(_MockPool(), reasoning_effort="medium").reasoning_effort == "medium"
+    monkeypatch.setenv("GROQ_REASONING_EFFORT", "medium")
+    assert GroqLLM(_MockPool()).reasoning_effort == "medium"
+    with pytest.raises(ValueError):
+        GroqLLM(_MockPool(), reasoning_effort="high")

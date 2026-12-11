@@ -164,7 +164,7 @@ def test_memory_recall_finds_matching_notes():
 def test_logger_writes_jsonl_with_tokens_seconds_and_key(tmp_path):
     path = tmp_path / "calls.jsonl"
     logger = CallLogger(path)
-    logger.llm_call(day=1, agent="nurse", seconds=0.5, tokens=120, key_id="key_2",
+    logger.llm_call(day=1, agent="nurse", seconds=0.5, tokens=120, key_id="AGENT 2",
                     model="openai/gpt-oss-120b")
     logger.tool_call(day=1, agent="nurse", tool="compute_runway", arguments={},
                      ok=True, seconds=0.01)
@@ -172,6 +172,43 @@ def test_logger_writes_jsonl_with_tokens_seconds_and_key(tmp_path):
     assert len(lines) == 2
     assert lines[0]["kind"] == "llm_call"
     assert lines[0]["tokens"] == 120
-    assert lines[0]["key_used"] == "key_2"
+    assert lines[0]["key_used"] == "AGENT 2"
     assert lines[1]["kind"] == "tool_call"
     assert lines[1]["tool"] == "compute_runway"
+
+
+# ---------- buy-as-look-up (429 fix) ----------
+
+def test_buy_inside_lookups_is_treated_as_the_final_action(tmp_path):
+    """The model keeps calling "buy" as a look-up tool. When a lookups
+    list contains a buy entry, the graph must treat it as the candidate
+    final action (and validate it) instead of running it as a look-up."""
+    world = FakeWorld()
+    world.set_state("nurse", food_days_left=8)
+    llm = ScriptedLLM([
+        {"lookups": [{"tool": "buy",
+                      "args": {"item": "food_grocery", "quantity": 1}}]},
+    ])
+    state = _run("nurse", llm, world=world,
+                 logger=CallLogger(tmp_path / "calls.jsonl"))
+    assert state["final_action"]["type"] == "buy"
+    assert state["final_action"]["item"] == "food_grocery"
+    assert state["lookups_used"] == 0  # never executed as a look-up
+
+
+def test_own_shop_buy_inside_lookups_is_rejected_then_retried(tmp_path):
+    """A buy-as-look-up for the agent's own shop must still be rejected
+    by the validator, with a retry — the re-routing never bypasses
+    validation."""
+    world = FakeWorld()
+    world.set_state("grocery_owner", food_days_left=8)
+    llm = ScriptedLLM([
+        {"lookups": [{"tool": "buy",
+                      "args": {"item": "food_grocery", "quantity": 1}}]},
+        {"action": {"agent": "grocery_owner", "type": "skip"}},
+    ])
+    state = _run("grocery_owner", llm, world=world,
+                 logger=CallLogger(tmp_path / "calls.jsonl"))
+    assert llm.calls == 2
+    assert state["validation_retries"] == 1
+    assert state["final_action"]["type"] == "skip"

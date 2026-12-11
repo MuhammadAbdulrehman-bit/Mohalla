@@ -1,6 +1,8 @@
 """Tests for A10/A11: the world graph and the 3-day stub integration."""
 import json
 
+import pytest
+
 from agents.adapter import RealWorldAdapter
 from agents.fake_world import FakeWorld
 from agents.logging import CallLogger
@@ -87,3 +89,54 @@ def test_world_graph_action_log_records_real_engine_results(tmp_path):
     # Everyone else's action really succeeded.
     assert all(l["result"]["ok"] is True for l in action_lines
                if l["agent"] != "nurse")
+
+
+# ---------- 429 fix: daily exhaustion stops the run, reasoning effort ----------
+
+def test_daily_budget_exhaustion_stops_run_with_exit_code_3(capsys, monkeypatch):
+    """If every account hits its daily budget, run.py must stop with the
+    clear message and exit code 3 — no agents skipped, no defaults used.
+    No real keys or network: the Groq LLM is replaced with one whose pool
+    is already exhausted."""
+    from orchestrator import run as run_module
+    from orchestrator.llm import DailyBudgetExhausted, GroqLLM, KeyPool
+
+    pool = KeyPool(["only"], daily_budget=1)
+    pool.call(lambda key_id, secret: ("x", 10))  # daily total now 10 > 1
+    llm = GroqLLM(pool)
+    adapter = FakeWorld(seed=1)
+
+    monkeypatch.setattr(
+        run_module, "build_adapter_and_llm",
+        lambda mode, seed, logger, reasoning_effort=None: (adapter, llm))
+    code = run_module.main(["--days", "1", "--seed", "1", "--mode", "groq"])
+    assert code == 3
+    out = capsys.readouterr()
+    assert "All Groq accounts exhausted their daily token budget" in out.err
+    assert "no agents were skipped" in out.err.lower() or "skipped" in out.err.lower()
+    # The usage summary is still printed, so the user can see what ran out.
+    assert "Groq usage:" in out.out
+    assert "total_tokens=10" in out.out
+
+
+def test_reasoning_effort_cli_flag_is_accepted(capsys):
+    """--reasoning-effort low/medium parses; an invalid value is rejected
+    by argparse. Stub mode ignores the value (no Groq call is made)."""
+    from orchestrator import run as run_module
+
+    assert run_module.main(["--days", "1", "--mode", "stub",
+                            "--reasoning-effort", "medium"]) == 0
+    assert run_module.resolve_reasoning_effort("medium") == "medium"
+    assert run_module.resolve_reasoning_effort(None) == "low"
+    with pytest.raises(SystemExit):
+        run_module.main(["--days", "1", "--mode", "stub",
+                         "--reasoning-effort", "high"])
+
+
+def test_reasoning_effort_env_is_used_when_cli_is_absent(monkeypatch):
+    from orchestrator import run as run_module
+
+    monkeypatch.setenv("GROQ_REASONING_EFFORT", "medium")
+    assert run_module.resolve_reasoning_effort(None) == "medium"
+    monkeypatch.delenv("GROQ_REASONING_EFFORT")
+    assert run_module.resolve_reasoning_effort(None) == "low"

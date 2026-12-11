@@ -4,7 +4,7 @@ One line per call: day, agent, kind (llm_call / tool_call / action / commit),
 tool, arguments, result (ok / error_code), tokens, seconds, key used.
 
 Rules:
-- Key identity is logged as "key_1".."key_4" only. A key VALUE is never
+- Key identity is logged as the AGENT name ("AGENT 3") only. A key VALUE is never
   logged, never written to a file, and never printed.
 - Log files live under logs/ (gitignored except .gitkeep) and are never
   committed. Tests pass their own tmp path.

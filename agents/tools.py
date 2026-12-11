@@ -153,10 +153,20 @@ def rank_requests(obs: Observation) -> ToolResult:
 
 def execute_lookup(adapter, memory, obs: Observation, tool: str, args: dict | None = None,
                    logger=None) -> ToolResult:
-    """Run one look-up tool. Never changes the world. Returns a ToolResult."""
+    """Run one look-up tool. Never changes the world. Returns a ToolResult.
+
+    An action tool (buy/eat/give/post_request/skip) is NOT a look-up: if
+    one arrives here, refuse it cleanly instead of executing it. The
+    parser and the agent graph already re-route such entries to the final
+    action; this is the last line of defence."""
     args = dict(args or {})
     started = time.monotonic()
-    if tool == "compute_runway":
+    if tool in ACTION_TOOL_NAMES:
+        result = failure(
+            ErrorCode.TOOL_NOT_AVAILABLE,
+            f"'{tool}' is a final action, not a look-up: it can only be "
+            f"proposed as the day's one action, never run as a look-up")
+    elif tool == "compute_runway":
         result = compute_runway(obs, adapter.market_prices())
     elif tool == "compute_safe_donation":
         result = compute_safe_donation(obs, adapter.market_prices(), args.get("amount_cents", 0))
