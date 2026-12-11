@@ -89,6 +89,17 @@ def test_world_graph_action_log_records_real_engine_results(tmp_path):
     # Everyone else's action really succeeded.
     assert all(l["result"]["ok"] is True for l in action_lines
                if l["agent"] != "nurse")
+    # Each action line carries the agent's state after the engine ran it:
+    # hunger (food days left), cash, and food packs owned.
+    for line in action_lines:
+        assert isinstance(line["hunger"], int), line
+        assert isinstance(line["cash_cents"], int), line
+        assert isinstance(line["food_owned"], dict), line
+        assert line["food_owned_total"] == sum(line["food_owned"].values())
+        assert all(item.startswith("food_") for item in line["food_owned"])
+    # The nurse's rejected buy left her with no food and her cash intact.
+    assert nurse[0]["food_owned"] == {}
+    assert nurse[0]["food_owned_total"] == 0
 
 
 # ---------- 429 fix: daily exhaustion stops the run, reasoning effort ----------

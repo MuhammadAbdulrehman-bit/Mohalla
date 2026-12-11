@@ -70,11 +70,29 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
             for result in summary.get("results", []):
                 action = by_agent.get(result.get("agent")) or {
                     "agent": result.get("agent"), "type": result.get("type")}
+                # State AFTER the engine ran the action, read back through
+                # the adapter's observation (read-only; no engine edit).
+                # Logging must never break a run, so a failed read (e.g.
+                # a dead agent) logs None instead of raising.
+                hunger = cash_cents = None
+                food_owned: dict = {}
+                try:
+                    obs = adapter.observation(result.get("agent"))
+                    hunger = obs.food_days_left
+                    cash_cents = obs.cash_cents
+                    food_owned = {
+                        item: qty for item, qty in obs.inventory.items()
+                        if item.startswith("food_") and qty > 0
+                    }
+                except Exception:
+                    pass
                 logger.action(day=summary.get("day", state["day"]),
                               agent=result.get("agent"), action=action,
                               ok=result.get("ok"),
                               error_code=result.get("error_code"),
-                              message=result.get("message", ""))
+                              message=result.get("message", ""),
+                              hunger=hunger, cash_cents=cash_cents,
+                              food_owned=food_owned)
         return {
             "order": summary.get("order", []),
             "results": summary.get("results", []),

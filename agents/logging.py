@@ -60,7 +60,9 @@ class CallLogger:
         })
 
     def action(self, *, day: int, agent: str, action: dict, ok: bool | None = None,
-               error_code: str | None = None, message: str = "") -> None:
+               error_code: str | None = None, message: str = "",
+               hunger: int | None = None, cash_cents: int | None = None,
+               food_owned: dict | None = None) -> None:
         """One action line, written AFTER the engine runs the action.
 
         ok is True/False from the engine result — never None in a finished
@@ -68,10 +70,20 @@ class CallLogger:
         orchestrator/world_graph.py engine_resolve is the only place that
         logs kind="action", joining each engine result with the original
         action dict (Bug 3 fix).
+
+        hunger (food_days_left, 0-9), cash_cents and food_owned
+        ({food_item: packs}) are the agent's state AFTER the engine ran
+        the action, so a buy shows the pack owned and an eat shows the
+        pack gone and hunger raised. None means the state could not be
+        read (e.g. the agent died); logging must never break a run.
         """
+        food_owned = dict(food_owned) if food_owned else {}
         self.log({
             "kind": "action", "day": day, "agent": agent,
             "tool": action.get("type"), "arguments": action,
             "result": {"ok": ok, "error_code": error_code, "message": message},
+            "hunger": hunger, "cash_cents": cash_cents,
+            "food_owned": food_owned,
+            "food_owned_total": sum(food_owned.values()),
             "tokens": 0, "seconds": 0.0, "key_used": None,
         })
