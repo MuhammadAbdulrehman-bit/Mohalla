@@ -36,6 +36,26 @@ LOOKUP_TOOLS = [
     "rank_requests",
 ]
 
+# One neutral line per tool: what it does and the args it takes. The prompt
+# shows only the tools tools_for_observation() offers that day, taking the
+# text from here, so the description can never drift from the offered list.
+TOOL_DESCRIPTIONS = {
+    # Final actions (exactly one per day; only these change the world).
+    "buy": "buy goods from the shop that sells them; the goods go into your inventory",
+    "eat": "eat 1 food pack from your inventory",
+    "give": "give money or goods you hold to another agent",
+    "post_request": "post a request asking the town for money",
+    "skip": "take no action today",
+    # Look-ups (check facts only; never change the world).
+    "compute_runway": 'args {} — your cash, money days left, cheapest food price, rent, next payday',
+    "compute_safe_donation": 'args {"amount_cents": <whole cents>} — whether that amount is within cash minus a week of rent and food',
+    "lookup_reputation": 'args {"target": "<role key>"} — what is known about that agent\'s record',
+    "list_market": "args {} — every good's seller, price and stock",
+    "recall": 'args {"query": "<text>"} — your own memories matching the text',
+    "compute_need_urgency": 'args {"request_id": <id>} — urgency of that open request, from its claim',
+    "rank_requests": "args {} — open requests ranked by claimed severity, then amount",
+}
+
 # Wrappers exist (agents/tools.py) but the engine cannot serve them in v0.
 # They are never offered; a stray call fails cleanly with not_implemented.
 NOT_YET_BUILT_TOOLS = [

@@ -67,6 +67,8 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
         # so they get a real result line the same way.
         if logger is not None:
             by_agent = {a.get("agent"): a for a in actions}
+            source_by_agent = {r.get("agent"): r
+                               for r in state.get("agent_results", [])}
             for result in summary.get("results", []):
                 action = by_agent.get(result.get("agent")) or {
                     "agent": result.get("agent"), "type": result.get("type")}
@@ -92,7 +94,11 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
                               error_code=result.get("error_code"),
                               message=result.get("message", ""),
                               hunger=hunger, cash_cents=cash_cents,
-                              food_owned=food_owned)
+                              food_owned=food_owned,
+                              decision_source=source_by_agent.get(
+                                  result.get("agent"), {}).get("source"),
+                              decision_source_reason=source_by_agent.get(
+                                  result.get("agent"), {}).get("source_reason"))
         return {
             "order": summary.get("order", []),
             "results": summary.get("results", []),

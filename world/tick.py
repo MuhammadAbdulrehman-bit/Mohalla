@@ -88,7 +88,17 @@ def apply_action(world, day, action):
 def _log_morning(world, day, data):
     """Tell each affected agent what happened to them this morning."""
     for key in data.get("hungry", []):
-        world.log.add(day, "hungry", key, "You have no food left. Eat today.")
+        # Say what is actually true: food_days_left hit 0, but the agent
+        # may still be holding packs. "You have no food left" when the
+        # inventory holds 7 packs reads as "go buy food" (week1 log).
+        packs = sum(qty for item, qty in world.market.inventory_of(key).items()
+                    if item.startswith("food_") and qty > 0)
+        if packs:
+            noun = "pack" if packs == 1 else "packs"
+            text = f"You are out of food days. You have {packs} {noun} you can eat."
+        else:
+            text = "You are out of food days and have no food packs."
+        world.log.add(day, "hungry", key, text)
     rent = data.get("rent", {})
     for key in rent.get("paid", []):
         world.log.add(day, "rent_paid", key, "You paid your rent.")

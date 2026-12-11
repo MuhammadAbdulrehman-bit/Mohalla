@@ -151,3 +151,63 @@ def test_reasoning_effort_env_is_used_when_cli_is_absent(monkeypatch):
     assert run_module.resolve_reasoning_effort(None) == "medium"
     monkeypatch.delenv("GROQ_REASONING_EFFORT")
     assert run_module.resolve_reasoning_effort(None) == "low"
+
+
+# ---------- decision_source on action log lines ----------
+
+def _action_lines(tmp_path, world, llm):
+    path = tmp_path / "calls.jsonl"
+    run_days(world, llm, 1, memory=MemoryStore(), logger=CallLogger(path))
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    return [l for l in lines if l["kind"] == "action"]
+
+
+def test_action_log_decision_source_llm(tmp_path):
+    lines = _action_lines(tmp_path, FakeWorld(seed=1), StubLLM())
+    assert len(lines) == 20
+    assert all(l["decision_source"] == "llm" for l in lines)
+    assert all(l["decision_source_reason"] is None for l in lines)
+
+
+def test_action_log_decision_source_default_skip_turn(tmp_path):
+    class QuietWorld(FakeWorld):
+        def observation(self, role_key):
+            obs = super().observation(role_key)
+            obs.news = []
+            obs.what_changed = []
+            obs.open_requests = []
+            return obs
+
+    world = QuietWorld(seed=1, canned_request=False)
+    for role in e.ROLES:
+        world.set_state(role["key"], food_days_left=8)
+    lines = _action_lines(tmp_path, world, StubLLM())
+    assert len(lines) == 20
+    assert all(l["tool"] == "skip" for l in lines)
+    assert all(l["decision_source"] == "default" for l in lines)
+    assert all(l["decision_source_reason"] == "no_decision_needed"
+               for l in lines)
+
+
+def test_action_log_decision_source_default_fallback(tmp_path):
+    class AlwaysInvalidLLM:
+        def decide(self, obs, persona, tool_history, error=None):
+            # Eat food nobody holds: validator rejects, retries exhaust.
+            return {"action": {"agent": obs.role_key, "type": "eat",
+                               "item": "food_grocery"}}
+
+    lines = _action_lines(tmp_path, FakeWorld(seed=1), AlwaysInvalidLLM())
+    nurse = [l for l in lines if l["agent"] == "nurse"]
+    assert len(nurse) == 1
+    assert nurse[0]["decision_source"] == "default"
+    assert nurse[0]["decision_source_reason"] == "validation_retries_exhausted"
+
+
+def test_action_log_decision_source_no_llm_action(tmp_path):
+    class EmptyLLM:
+        def decide(self, obs, persona, tool_history, error=None):
+            return {}
+
+    lines = _action_lines(tmp_path, FakeWorld(seed=1), EmptyLLM())
+    assert all(l["decision_source"] == "default" for l in lines)
+    assert all(l["decision_source_reason"] == "no_llm_action" for l in lines)

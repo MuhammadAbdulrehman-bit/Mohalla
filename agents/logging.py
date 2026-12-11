@@ -62,7 +62,9 @@ class CallLogger:
     def action(self, *, day: int, agent: str, action: dict, ok: bool | None = None,
                error_code: str | None = None, message: str = "",
                hunger: int | None = None, cash_cents: int | None = None,
-               food_owned: dict | None = None) -> None:
+               food_owned: dict | None = None,
+               decision_source: str | None = None,
+               decision_source_reason: str | None = None) -> None:
         """One action line, written AFTER the engine runs the action.
 
         ok is True/False from the engine result — never None in a finished
@@ -76,6 +78,9 @@ class CallLogger:
         the action, so a buy shows the pack owned and an eat shows the
         pack gone and hunger raised. None means the state could not be
         read (e.g. the agent died); logging must never break a run.
+        decision_source is "llm" or "default" (skip-turn and every
+        default fallback); decision_source_reason says which default
+        path, or None for an LLM decision.
         """
         food_owned = dict(food_owned) if food_owned else {}
         self.log({
@@ -85,5 +90,7 @@ class CallLogger:
             "hunger": hunger, "cash_cents": cash_cents,
             "food_owned": food_owned,
             "food_owned_total": sum(food_owned.values()),
+            "decision_source": decision_source,
+            "decision_source_reason": decision_source_reason,
             "tokens": 0, "seconds": 0.0, "key_used": None,
         })

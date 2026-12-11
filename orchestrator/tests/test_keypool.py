@@ -480,3 +480,86 @@ def test_build_adapter_loads_dotenv_with_agent_keys(tmp_path, monkeypatch):
     assert llm.pool.account_ids == ["account_1", "account_2"]
     assert llm.pool.key_ids == ["AGENT 1", "AGENT 6"]
     assert llm.reasoning_effort == "medium"
+
+
+# ---------- week1 fixes: prompt explains food, prices, all tools/actions ----------
+
+def _prompt_for(obs, market_prices=None):
+    from agents.personas import get_persona
+    from orchestrator.llm import GroqLLM
+
+    return GroqLLM(_MockPool())._prompt(
+        obs, get_persona(obs.role_key), [], None, market_prices=market_prices)
+
+
+def test_prompt_explains_how_food_works():
+    from agents.fake_world import FakeWorld
+
+    prompt = _prompt_for(FakeWorld().observation("nurse"))
+    assert "food_days_left is the number of days until you are hungry" in prompt
+    assert "0 means you are out of food days" in prompt
+    assert "Buying food does not feed you" in prompt
+    assert "Eating uses 1 pack" in prompt and "adds 3 food days" in prompt
+    assert "exactly 1 action per day" in prompt
+
+
+def test_prompt_shows_current_food_prices_and_stock():
+    from agents.fake_world import FakeWorld
+
+    world = FakeWorld()
+    prompt = _prompt_for(world.observation("nurse"),
+                         market_prices=world.market_prices())
+    assert "food_grocery 400 cents, stock 30" in prompt
+    assert "food_bread 420 cents, stock 20" in prompt
+    assert "food_cooked 450 cents, stock 10" in prompt
+    # Prices follow the market passed in, not hard-coded values.
+    changed = [dict(r, price_cents=999, stock=2)
+               if r["item"] == "food_grocery" else r
+               for r in world.market_prices()]
+    prompt = _prompt_for(world.observation("nurse"), market_prices=changed)
+    assert "food_grocery 999 cents, stock 2" in prompt
+    assert "food_grocery 400 cents" not in prompt
+
+
+def test_prompt_shows_all_five_action_formats_neutrally():
+    from agents.fake_world import FakeWorld
+
+    prompt = _prompt_for(FakeWorld().observation("nurse"))
+    for shape in (
+        '{"action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}',
+        '{"action": {"type": "eat", "item": "<food item>"}}',
+        '{"action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}',
+        '{"action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}',
+        '{"action": {"type": "post_request", "amount_cents": <whole cents>, '
+        '"claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}',
+        '{"action": {"type": "skip"}}',
+    ):
+        assert shape in prompt, shape
+    # No single worked buy example favouring one action.
+    assert '"item": "food_grocery", "quantity": 1' not in prompt
+
+
+def test_prompt_describes_exactly_the_tools_offered_today():
+    from agents.fake_world import FakeWorld
+    from agents.tool_lists import LOOKUP_TOOLS, TOOL_DESCRIPTIONS, tools_for_observation
+
+    world = FakeWorld()
+    # Something to decide on -> look-ups offered and described.
+    obs = world.observation("nurse")
+    obs.what_changed = ["Day 1: something happened"]
+    prompt = _prompt_for(obs)
+    offered = tools_for_observation(obs)
+    for tool in offered:
+        assert f"{tool}: {TOOL_DESCRIPTIONS[tool]}" in prompt, tool
+    # Nothing to decide on -> no look-ups offered or described; the five
+    # final actions are still all described.
+    obs.what_changed = []
+    obs.news = []
+    obs.open_requests = []
+    obs.offers_to_me = []
+    prompt = _prompt_for(obs)
+    assert "none offered today" in prompt
+    for tool in LOOKUP_TOOLS:
+        assert f"{tool}: {TOOL_DESCRIPTIONS[tool]}" not in prompt, tool
+    for tool in ["buy", "eat", "give", "post_request", "skip"]:
+        assert f"{tool}: {TOOL_DESCRIPTIONS[tool]}" in prompt, tool

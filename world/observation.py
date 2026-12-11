@@ -91,6 +91,13 @@ def changes_for(world, key):
     for ev in _recent_events(world):
         if ev["kind"] not in PRIVATE_KINDS:
             continue
+        # A hunger warning is about THIS morning's food_days_left and the
+        # packs held right now. Yesterday's warning (with yesterday's pack
+        # count) must not sit next to today's and look current, so only
+        # today's hungry event is shown. Other events keep the
+        # yesterday+today window (e.g. a failed action reported next day).
+        if ev["kind"] == "hungry" and ev["day"] != world.day:
+            continue
         if ev["agent"] == key or ev["data"].get("receiver") == key:
             lines.append(f"Day {ev['day']}: {ev['text']}")
     return lines

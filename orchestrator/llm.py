@@ -617,9 +617,11 @@ class GroqLLM:
         self.max_tokens = max_tokens
         self.logger = logger
 
-    def _prompt(self, obs, persona: dict, tool_history: list, error: str | None) -> str:
+    def _prompt(self, obs, persona: dict, tool_history: list, error: str | None,
+                market_prices: list | None = None) -> str:
         from agents.personas import persona_prompt
-        from agents.tool_lists import CORE_TOOLS, LOOKUP_TOOLS, tools_for_observation
+        from agents.tool_lists import (CORE_TOOLS, LOOKUP_TOOLS,
+                                       TOOL_DESCRIPTIONS, tools_for_observation)
         from agents.tools import buyable_items, own_shop_items
 
         offered = tools_for_observation(obs)
@@ -630,12 +632,22 @@ class GroqLLM:
             "Today you see (JSON):",
             obs.model_dump_json(),
             "",
+            # How food works, stated plainly and neutrally (week1 log: the
+            # model bought daily at food_days_left 0 while holding packs,
+            # because nothing said buying does not feed you).
+            "How food works: food_days_left is the number of days until you "
+            "are hungry; 0 means you are out of food days. It drops by 1 "
+            "each morning. Buying food does not feed you: bought packs go "
+            "into your inventory. Eating uses 1 pack from your inventory "
+            "and adds 3 food days. You get exactly 1 action per day, so "
+            "an action spent on one thing cannot also be spent on another.",
+            "",
         ]
         # Own-shop rule (Bug 1 fix): the engine rejects buying from your own
         # shop, so say so up front instead of letting the LLM discover it
         # by rejection. Seller mapping is static in v0 (economy SHOP_KEEPER).
-        own = own_shop_items(obs.role_key)
-        can_buy = buyable_items(obs.role_key)
+        own = own_shop_items(obs.role_key, market_prices)
+        can_buy = buyable_items(obs.role_key, market_prices)
         if own:
             lines.append(
                 f"You run a shop: you sell {', '.join(own)}. You CANNOT buy "
@@ -645,16 +657,32 @@ class GroqLLM:
             lines.append(
                 f"You do not sell any buyable goods, so you can buy any of: "
                 f"{', '.join(can_buy)}.")
+        # Current food prices and stock, this morning's market. Without
+        # this the model chose food blind (week1: prices only via a
+        # list_market look-up it rarely made).
+        food_rows = [r for r in (market_prices or [])
+                     if str(r.get("item", "")).startswith("food_")]
+        if food_rows:
+            lines.append(
+                "Food prices and stock today: " + "; ".join(
+                    f"{r['item']} {r['price_cents']} cents, "
+                    f"stock {r['stock'] if r.get('stock') is not None else 'unlimited'}"
+                    for r in food_rows) + ".")
         lines.append("")
         # Two sections, kept apart on purpose: the model kept putting
         # "buy" in its lookups list. Look-ups only check facts; only the
         # final action changes the world, and buy is a final action.
+        # Every tool offered today is named and described (from
+        # tool_lists, so it cannot drift from what is actually offered),
+        # neutrally, so the choice is between known options.
         if lookups_offered:
             lines.append(
-                "LOOK-UP tools — only these names, only for checking facts. "
-                "They never change the world. Use up to 3 rounds of look-ups "
-                "(at most 6 calls), then commit your final action. "
-                "Look-ups: " + ", ".join(lookups_offered) + ".")
+                "LOOK-UP tools offered today — only these names, only for "
+                "checking facts. They never change the world. Use up to 3 "
+                "rounds of look-ups (at most 6 calls), then commit your "
+                "final action:")
+            for tool in lookups_offered:
+                lines.append(f"  {tool}: {TOOL_DESCRIPTIONS[tool]}")
         else:
             lines.append(
                 "LOOK-UP tools: none offered today — go straight to your "
@@ -663,11 +691,20 @@ class GroqLLM:
             "FINAL ACTION — exactly one of: " + ", ".join(CORE_TOOLS) + ". "
             "buy, eat, give, post_request and skip are NOT look-ups: never "
             "put them in a \"lookups\" list. Your final action is the only "
-            "thing that changes the world.")
+            "thing that changes the world. The five actions:")
+        for tool in CORE_TOOLS:
+            lines.append(f"  {tool}: {TOOL_DESCRIPTIONS[tool]}")
+        # Format of all five actions, shown equally with placeholder
+        # values — no single worked example favouring one action.
         lines.append(
             "Reply with JSON only, exactly one of:")
-        lines.append('  {"lookups": [{"tool": "...", "args": {...}}, ...]}')
-        lines.append('  {"action": {"type": "buy", "item": "food_grocery", "quantity": 1}}')
+        lines.append('  {"lookups": [{"tool": "<look-up name>", "args": {...}}, ...]}')
+        lines.append('  {"action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}')
+        lines.append('  {"action": {"type": "eat", "item": "<food item>"}}')
+        lines.append('  {"action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}')
+        lines.append('  {"action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}')
+        lines.append('  {"action": {"type": "post_request", "amount_cents": <whole cents>, "claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}')
+        lines.append('  {"action": {"type": "skip"}}')
         if tool_history:
             lines.append("")
             lines.append("Look-up results so far (JSON):")
@@ -678,14 +715,16 @@ class GroqLLM:
             lines.append(f"Your last action was rejected: {error}. Propose a valid action.")
         return "\n".join(lines)
 
-    def decide(self, obs, persona: dict, tool_history: list, error: str | None = None) -> dict:
+    def decide(self, obs, persona: dict, tool_history: list, error: str | None = None,
+               market_prices: list | None = None) -> dict:
         if not self.pool:
             raise NoKeysConfigured(
                 "No Groq keys configured. Copy .env.example to .env and set "
                 "AGENT_1..AGENT_20, or GROQ_ACCOUNT_1_KEYS (up to "
                 "GROQ_ACCOUNT_4_KEYS), or the legacy GROQ_API_KEY_1..4."
             )
-        prompt = self._prompt(obs, persona, tool_history, error)
+        prompt = self._prompt(obs, persona, tool_history, error,
+                              market_prices=market_prices)
         # Pacing estimate: ~1 token per 4 prompt characters + reply budget.
         # The pool reserves this before sending and swaps in the real count
         # afterwards, so parallel agents cannot overshoot the account cap.

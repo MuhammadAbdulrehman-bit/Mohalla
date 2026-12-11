@@ -57,3 +57,33 @@ def test_dead_agent_sees_no_news_and_no_changes():
     world.state.set_status("nurse", "dead", "disease")
     obs = build_observation(world, "nurse")
     assert obs.news == [] and obs.what_changed == []
+
+def test_hunger_message_counts_packs_held():
+    world = World(seed=1)
+    world.market.add_item("student", "food_grocery", 2)
+    world.market.add_item("student", "food_bread", 1)
+    for _ in range(3):
+        begin_day(world)
+    lines = build_observation(world, "student").what_changed
+    assert any("You are out of food days. You have 3 packs you can eat." in l
+               for l in lines), lines
+    assert not any("no food left" in l for l in lines)
+
+
+def test_hunger_message_when_no_packs_held():
+    world = World(seed=1)
+    for _ in range(3):
+        begin_day(world)
+    lines = build_observation(world, "teacher").what_changed
+    assert any("You are out of food days and have no food packs." in l
+               for l in lines), lines
+
+
+def test_old_hunger_warning_does_not_look_current():
+    world = World(seed=1)
+    for _ in range(4):
+        begin_day(world)
+    lines = build_observation(world, "teacher").what_changed
+    hunger = [l for l in lines if "out of food days" in l]
+    # Only today's warning: yesterday's must not sit beside it.
+    assert hunger == ["Day 4: You are out of food days and have no food packs."], lines

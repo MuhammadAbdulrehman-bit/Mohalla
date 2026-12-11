@@ -21,6 +21,7 @@ runs against the fake world and the real engine.
 """
 from __future__ import annotations
 
+import inspect
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TypedDict
@@ -55,6 +56,7 @@ class AgentState(TypedDict, total=False):
     validation_retries: int
     skipped: bool
     decision_source: str
+    decision_source_reason: str | None
     llm_calls: int
     route: str
     # Keys the world graph merges back (reducers live in the parent state).
@@ -85,11 +87,14 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                 "observation": obs.model_dump(),
                 "persona": persona,
                 "skipped": True,
-                "decision_source": "default (no decision needed)",
+                "decision_source": "default",
+                "decision_source_reason": "no_decision_needed",
                 "final_action": final,
                 "actions": {role_key: final},
                 "agent_results": [{"agent": role_key, "type": final["type"],
-                                   "source": "default", "llm_calls": 0}],
+                                   "source": "default",
+                                   "source_reason": "no_decision_needed",
+                                   "llm_calls": 0}],
                 "route": "reflect",
             }
         return {
@@ -98,14 +103,23 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
             "persona": persona,
             "skipped": False,
             "decision_source": "llm",
+            "decision_source_reason": None,
             "route": "plan",
         }
 
     def plan(state: AgentState) -> dict:
         obs = _obs(state)
         started = time.monotonic()
-        decision = llm.decide(obs, state["persona"], state.get("tool_history", []),
-                              error=state.get("validation_error"))
+        # Thread this morning's market prices to LLMs that accept them
+        # (GroqLLM shows food prices/stock in the prompt); older/test
+        # LLMs with the original signature are called as before.
+        decide_kwargs = {"error": state.get("validation_error")}
+        params = inspect.signature(llm.decide).parameters
+        if "market_prices" in params or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+            decide_kwargs["market_prices"] = adapter.market_prices()
+        decision = llm.decide(obs, state["persona"],
+                              state.get("tool_history", []), **decide_kwargs)
         seconds = time.monotonic() - started
         usage = decision.pop("_usage", {}) if isinstance(decision, dict) else {}
         logger.llm_call(day=obs.day, agent=obs.role_key, seconds=seconds,
@@ -128,12 +142,15 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                 if not isinstance(args, dict):
                     args = {}
                 return {"candidate_action": {"type": action_entry["tool"], **args},
+                        "decision_source": "llm", "decision_source_reason": None,
                         "llm_calls": llm_calls, "route": "validator"}
             used = state.get("lookups_used", 0)
             rounds = state.get("rounds_used", 0)
             if rounds >= MAX_LOOKUP_ROUNDS or used + len(lookups) > MAX_LOOKUPS_PER_DAY:
                 return {
                     "candidate_action": default_action(obs, adapter.market_prices()),
+                    "decision_source": "default",
+                    "decision_source_reason": "lookup_limit_reached",
                     "validation_error": "look-up limit reached (3 rounds / 6 calls)",
                     "pending_lookups": [],
                     "llm_calls": llm_calls,
@@ -144,15 +161,23 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
             if not kept:
                 return {
                     "candidate_action": default_action(obs, adapter.market_prices()),
+                    "decision_source": "default",
+                    "decision_source_reason": "no_offered_lookups",
                     "pending_lookups": [],
                     "llm_calls": llm_calls,
                     "route": "validator",
                 }
             return {"pending_lookups": kept, "llm_calls": llm_calls, "route": "tools"}
         if action:
-            return {"candidate_action": action, "llm_calls": llm_calls, "route": "validator"}
+            return {"candidate_action": action,
+                    "decision_source": "llm", "decision_source_reason": None,
+                    "llm_calls": llm_calls, "route": "validator"}
+        # No action and no look-ups (parse failure / empty reply): the
+        # default routine decides, and the log must say so.
         return {
             "candidate_action": default_action(obs, adapter.market_prices()),
+            "decision_source": "default",
+            "decision_source_reason": "no_llm_action",
             "llm_calls": llm_calls,
             "route": "validator",
         }
@@ -198,11 +223,17 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         return {
             "validation_error": error,
             "candidate_action": default_action(obs, adapter.market_prices()),
+            "decision_source": "default",
+            "decision_source_reason": "validation_retries_exhausted",
             "route": "commit",
         }
 
     def commit(state: AgentState) -> dict:
         role_key = state["role_key"]
+        source = state.get("decision_source", "llm")
+        reason = state.get("decision_source_reason")
+        if not state["candidate_action"]:
+            source, reason = "default", "no_candidate_action"
         final = state["candidate_action"] or default_action(_obs(state), adapter.market_prices())
         # The engine keys actions by agent; force it — an LLM reply may omit
         # it or name the wrong agent.
@@ -212,8 +243,10 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         return {
             "final_action": final,
             "actions": {role_key: final},
+            "decision_source": source,
+            "decision_source_reason": reason,
             "agent_results": [{"agent": role_key, "type": final["type"],
-                               "source": state.get("decision_source", "llm"),
+                               "source": source, "source_reason": reason,
                                "llm_calls": state.get("llm_calls", 0)}],
             "route": "reflect",
         }
@@ -268,6 +301,7 @@ def initial_agent_state(role_key: str, day: int = 0) -> dict:
         "validation_retries": 0,
         "skipped": False,
         "decision_source": "llm",
+        "decision_source_reason": None,
         "llm_calls": 0,
         "route": "plan",
         "actions": {},
