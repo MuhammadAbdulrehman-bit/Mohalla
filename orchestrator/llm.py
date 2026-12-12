@@ -46,6 +46,7 @@ GROQ_DAILY_BUDGET_TOKENS, GROQ_MAX_IN_FLIGHT, GROQ_REASONING_EFFORT.
 from __future__ import annotations
 
 import heapq
+import json
 import os
 import random
 import re
@@ -624,15 +625,25 @@ class GroqLLM:
         from agents.tool_lists import (CORE_TOOLS, LOOKUP_TOOLS,
                                        TOOL_DESCRIPTIONS, tools_for_observation)
         from agents.tools import (buyable_items, max_give_prompt_line,
-                                  own_shop_items)
+                                  own_shop_items, role_name_for_agent_id)
 
         offered = tools_for_observation(obs)
         lookups_offered = [t for t in LOOKUP_TOOLS if t in offered]
+        # Open requests name the requester only by numeric from_agent_id,
+        # but give needs a role name. Add from_agent (exact role-key
+        # spelling, same as the valid-recipient list) alongside the id.
+        # Which requests are shown, and their order, do not change; no
+        # request is suggested or favoured. A dead/unknown requester
+        # still renders (name from the roster, or null) without a crash.
+        obs_dict = obs.model_dump()
+        for request in obs_dict.get("open_requests", []):
+            request["from_agent"] = role_name_for_agent_id(
+                request.get("from_agent_id"))
         lines = [
             persona_prompt(persona),
             "",
             "Today you see (JSON):",
-            obs.model_dump_json(),
+            json.dumps(obs_dict),
             "",
             # How food works, stated plainly and neutrally (week1 log: the
             # model bought daily at food_days_left 0 while holding packs,
