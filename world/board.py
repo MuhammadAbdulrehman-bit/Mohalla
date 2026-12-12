@@ -62,3 +62,28 @@ class RequestBoard:
         for request_id in ids:
             self.close(request_id)
         return ids
+
+    def close_covered(self, day, log):
+        """Close money requests that have received at least what they asked.
+
+        Called each morning. Only gifts from the day AFTER posting up to
+        yesterday count (nobody could see the request on its posting day,
+        and today's gifts have not happened yet). Gifts are never blocked
+        or trimmed: if more arrived than asked, the extra is only recorded.
+        Returns the closed request ids."""
+        closed = []
+        for r in self.open_requests():
+            if r["kind"] != "money" or r["amount_cents"] <= 0:
+                continue
+            received = log.money_received(r["from_agent"], r["day_posted"], day - 1)
+            if received >= r["amount_cents"]:
+                self.close(r["request_id"])
+                log.add(
+                    day, "request_covered", None,
+                    f"request {r['request_id']} was covered",
+                    request_id=r["request_id"], requester=r["from_agent"],
+                    asked_cents=r["amount_cents"], received_cents=received,
+                    oversupply_cents=received - r["amount_cents"],
+                )
+                closed.append(r["request_id"])
+        return closed
