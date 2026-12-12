@@ -602,3 +602,29 @@ def test_prompt_lists_valid_give_recipient_names_without_self():
     listed = line.split(": ", 1)[1].rstrip(".").split(", ")
     assert "student" not in listed and "nurse" in listed
     assert len(listed) == len(e.ROLES) - 1
+
+
+def test_prompt_states_giving_limit_as_plain_fact():
+    """Giving limit: prompt shows max_give as one plain fact, with no
+    target/recipient wording and no suggested amount."""
+    from agents.fake_world import FakeWorld
+
+    world = FakeWorld()
+    # Nurse: cash 5000 - rent 1200 - food 1200 = safe 2600, max $13.
+    prompt = _prompt_for(world.observation("nurse"),
+                         market_prices=world.market_prices())
+    line = next(l for l in prompt.splitlines()
+                if l.startswith("The most you can give today is"))
+    assert line == "The most you can give today is $13."
+    assert "target" not in line and "recipient" not in line
+    # Cash below rent+food: limit is $0, stated the same way.
+    obs = world.observation("nurse")
+    obs.cash_cents = 1000
+    prompt = _prompt_for(obs, market_prices=world.market_prices())
+    assert "The most you can give today is $0." in prompt
+    # $60/$20/$10-shaped case via observation: safe $30, max $15.
+    obs = world.observation("nurse")
+    obs.cash_cents = 6200
+    obs.home.weekly_rent_cents = 2000
+    prompt = _prompt_for(obs, market_prices=world.market_prices())
+    assert "The most you can give today is $15." in prompt

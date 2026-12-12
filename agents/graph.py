@@ -214,7 +214,13 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         candidate = state.get("candidate_action")
         # Live market prices are the seller source for the own-shop buy
         # check (Bug 1 fix); the static economy mapping is the fallback.
-        ok, error = validate_action(obs, candidate, prices=adapter.market_prices())
+        # Recipient names are the other living agents — the same list
+        # the prompt shows — so an invented give target is rejected
+        # here and retried, not burned at the engine.
+        ok, error = validate_action(
+            obs, candidate, prices=adapter.market_prices(),
+            recipient_names=[key for key in adapter.alive_keys()
+                             if key != obs.role_key])
         if ok:
             return {"validation_error": None, "route": "commit"}
         retries = state.get("validation_retries", 0)

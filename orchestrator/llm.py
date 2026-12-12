@@ -623,7 +623,8 @@ class GroqLLM:
         from agents.personas import persona_prompt
         from agents.tool_lists import (CORE_TOOLS, LOOKUP_TOOLS,
                                        TOOL_DESCRIPTIONS, tools_for_observation)
-        from agents.tools import buyable_items, own_shop_items
+        from agents.tools import (buyable_items, max_give_prompt_line,
+                                  own_shop_items)
 
         offered = tools_for_observation(obs)
         lookups_offered = [t for t in LOOKUP_TOOLS if t in offered]
@@ -695,6 +696,9 @@ class GroqLLM:
             "thing that changes the world. The five actions:")
         for tool in CORE_TOOLS:
             lines.append(f"  {tool}: {TOOL_DESCRIPTIONS[tool]}")
+        # Giving limit as a plain fact (calculation lives in
+        # agents/tools.py; this only renders it). No amount suggested.
+        lines.append(max_give_prompt_line(obs, market_prices))
         # Valid give recipients, exact role keys (week1_fixed: 7 gives
         # failed unknown_agent on invented names like "neighbor" /
         # "landlord_19", because the prompt never said what a valid
