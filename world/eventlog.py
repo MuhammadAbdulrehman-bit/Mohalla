@@ -40,3 +40,19 @@ class EventLog:
              "text": r[4], "data": json.loads(r[5])}
             for r in rows
         ]
+
+    def money_received(self, agent, after_day, through_day):
+        """Total cents of MONEY gifts given to this agent on days
+        after_day+1 up to and including through_day.
+        after_day itself is not counted: a request posted that day
+        could not be seen yet, so a gift that day is not an answer to it."""
+        rows = self.db.execute(
+            "SELECT data FROM events WHERE kind = 'aid' AND day > ? AND day <= ?",
+            (after_day, through_day),
+        ).fetchall()
+        total = 0
+        for (raw,) in rows:
+            d = json.loads(raw)
+            if d.get("receiver") == agent and d.get("form") == "money":
+                total += d["amount_cents"]
+        return total
