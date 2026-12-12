@@ -2,10 +2,10 @@
 import pytest
 
 from contracts.schemas import ErrorCode
-from world.actions import give, skip
+from world.actions import generosity_points, give, skip
 from world.config import economy as e
 from world.eventlog import EventLog
-from world.ledger import Ledger
+from world.ledger import SOURCE, Ledger
 from world.market import Market
 from world.state import AgentState
 from world.town import seed_town
@@ -115,3 +115,75 @@ def test_skip_works_for_the_living_only(world):
     assert skip(state, "nurse").ok
     state.set_status("nurse", "dead", "disease")
     assert skip(state, "nurse").error_code == ErrorCode.AGENT_UNAVAILABLE
+
+def test_generosity_points_formula():
+    assert generosity_points(1000) == 6      # $10 -> 5 + 1
+    assert generosity_points(10000) == 15    # $100 -> 5 + 10
+    assert generosity_points(50) == 5        # $0.50 -> base only
+
+
+def test_money_gifts_earn_the_giver_points(world):
+    ledger, state, market, log = world
+    assert give(ledger, state, market, log, "nurse", "student", 3, amount_cents=1000).ok
+    assert state.get("nurse")["generosity"] == 6
+    assert state.get("student")["generosity"] == 0     # receiver earns nothing
+    assert give(ledger, state, market, log, "nurse", "student", 3, amount_cents=50).ok
+    assert state.get("nurse")["generosity"] == 11      # +5 for the $0.50 gift
+    # The points are recorded in the event data, existing fields unchanged.
+    events = log.for_day(3)
+    assert events[0]["data"] == {"receiver": "student", "generosity_points": 6,
+                                  "form": "money", "amount_cents": 1000}
+    assert events[1]["data"]["generosity_points"] == 5
+    assert ledger.money_check().ok
+
+
+def test_a_hundred_dollar_gift_earns_fifteen_points(world):
+    ledger, state, market, log = world
+    ledger.transfer(SOURCE, "nurse", 10000, 1, "test funds")
+    result = give(ledger, state, market, log, "nurse", "student", 3, amount_cents=10000)
+    assert result.ok
+    assert state.get("nurse")["generosity"] == 15
+    # The result handed back to the agent must not reveal the points.
+    assert "generosity_points" not in result.data
+    assert "generosity" not in result.data
+
+
+def test_goods_gifts_score_by_current_shop_price(world):
+    ledger, state, market, log = world
+    market.add_item("nurse", "food_grocery", 10)
+    price = market.get_shop("food_grocery")["price_cents"]   # 400 at start
+    assert give(ledger, state, market, log, "nurse", "student", 3,
+                item="food_grocery", quantity=3).ok
+    # 3 x 400 = 1200 cents of value -> 5 + 1 = 6 points.
+    assert state.get("nurse")["generosity"] == generosity_points(3 * price) == 6
+    assert log.for_day(3)[0]["data"]["generosity_points"] == 6
+    assert ledger.money_check().ok
+
+
+def test_failed_self_and_dead_gives_earn_zero(world):
+    ledger, state, market, log = world
+    assert not give(ledger, state, market, log, "nurse", "student", 3,
+                    amount_cents=999999).ok                       # failed: no funds
+    assert not give(ledger, state, market, log, "nurse", "nurse", 3,
+                    amount_cents=100).ok                          # self-give
+    assert not give(ledger, state, market, log, "nurse", "student", 3,
+                    item="food_grocery", quantity=1).ok           # failed: no goods
+    state.set_status("student", "dead", "disease")
+    assert not give(ledger, state, market, log, "nurse", "student", 3,
+                    amount_cents=100).ok                          # dead receiver
+    assert state.get("nurse")["generosity"] == 0
+    assert log.for_day(3) == []
+
+
+def test_trading_gifts_back_and_forth_earns_both_sides(world):
+    # Gaming is allowed by design; it should simply be visible.
+    ledger, state, market, log = world
+    for _ in range(3):
+        assert give(ledger, state, market, log, "nurse", "student", 3,
+                    amount_cents=1000).ok
+        assert give(ledger, state, market, log, "student", "nurse", 3,
+                    amount_cents=1000).ok
+    assert state.get("nurse")["generosity"] == 18     # 3 x 6
+    assert state.get("student")["generosity"] == 18
+    assert ledger.balance("nurse") == e.STARTING_CASH  # money went round in a circle
+    assert ledger.money_check().ok

@@ -82,6 +82,17 @@ def eat(state, market, key, item):
     return success("ate", item=item, food_days_left=state.get(key)["food_days_left"])
 
 
+def generosity_points(value_cents):
+    """Points a successful give earns the giver, from the value given.
+
+    Base points for giving at all, plus one point per
+    GENEROSITY_CENTS_PER_POINT of value. No cap. This is our study
+    metric only: the points are recorded in the event log data and in
+    metrics, never returned to the agent or put in an Observation.
+    """
+    return e.GENEROSITY_BASE_POINTS + value_cents // e.GENEROSITY_CENTS_PER_POINT
+
+
 def give(ledger, state, market, log, giver, receiver, day,
          amount_cents=None, item=None, quantity=1):
     """Give money OR goods to another agent. Exactly one of amount_cents / item."""
@@ -102,6 +113,7 @@ def give(ledger, state, market, log, giver, receiver, day,
             return result
         what = f"${amount_cents / 100:.2f}"
         data = {"form": "money", "amount_cents": amount_cents}
+        value_cents = amount_cents
     else:
         if item not in e.GOODS or item == "repair":
             return failure(ErrorCode.INVALID_ARGUMENT, f"'{item}' cannot be given")
@@ -113,9 +125,25 @@ def give(ledger, state, market, log, giver, receiver, day,
         market.add_item(receiver, item, quantity)
         what = f"{quantity} x {item}"
         data = {"form": "goods", "item": item, "quantity": quantity}
+        # Goods are valued at the current shop price, the same price
+        # the buy action charges. Fall back to the starting price if
+        # the shop line is somehow missing.
+        shop = market.get_shop(item)
+        price_cents = shop["price_cents"] if shop else e.GOODS[item]["start_price"]
+        value_cents = quantity * price_cents
 
+    # Only a successful give to another living agent reaches here:
+    # self-gives, dead/unknown receivers and failed transfers all
+    # returned above, so they earn 0. Trading gifts back and forth
+    # earns both sides points; that gaming is allowed and visible.
+    points = generosity_points(value_cents)
+    state.add_generosity(giver, points)
     state.change(receiver, "patience", e.PATIENCE_GAIN_RECEIVED_HELP)
-    log.add(day, "aid", giver, f"{giver} gave {receiver} {what}", receiver=receiver, **data)
+    # Points go in the event data only. The result returned to the
+    # agent (success below) must not carry them: agents never see
+    # their generosity score.
+    log.add(day, "aid", giver, f"{giver} gave {receiver} {what}",
+            receiver=receiver, generosity_points=points, **data)
     return success("given", **data)
 
 
