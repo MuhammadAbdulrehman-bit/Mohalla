@@ -9,3 +9,5 @@ __pycache__/
 node_modules/
 logs/*
 !logs/.gitkeep
+
+*.jsonl
