@@ -81,6 +81,42 @@ def create_app(world):
             run_autopilot(world, 1)
             return town_snapshot(world)
 
+    @app.get("/properties")
+    def properties():
+        from world.extended import list_properties
+        with world.lock:
+            return list_properties(world)
+
+    @app.get("/ledger")
+    def ledger(day: int | None = Query(None, ge=0)):
+        """Money movements for a day (default today), newest last."""
+        with world.lock:
+            d = world.day if day is None else day
+            rows = world.db.execute(
+                "SELECT t.id, t.day, a.name, b.name, t.amount_cents, t.reason "
+                "FROM transactions t JOIN accounts a ON a.id = t.from_account "
+                "JOIN accounts b ON b.id = t.to_account WHERE t.day = ? "
+                "ORDER BY t.id", (d,)).fetchall()
+            return [{"id": r[0], "day": r[1], "from": r[2], "to": r[3],
+                     "amount_cents": r[4], "reason": r[5]} for r in rows]
+
+    @app.get("/metrics/full")
+    def metrics_full():
+        from world.metrics import full_metrics
+        with world.lock:
+            return full_metrics(world)
+
+    @app.get("/agents/{key}/history")
+    def agent_history(key: str):
+        """Every logged event about one agent, all days (detail page)."""
+        with world.lock:
+            if world.state.get(key) is None:
+                raise HTTPException(status_code=404, detail="no such agent")
+            rows = world.db.execute(
+                "SELECT day, kind, text FROM events WHERE agent = ? "
+                "ORDER BY id", (key,)).fetchall()
+            return [{"day": r[0], "kind": r[1], "text": r[2]} for r in rows]
+
     @app.post("/inject")
     def inject(body: InjectRequest):
         """Inject a user-triggered disaster; returns its summary + new state."""
@@ -95,7 +131,7 @@ def create_app(world):
 
 
 class InjectRequest(BaseModel):
-    type: str                      # earthquake | outbreak | unemployment
+    type: str                      # earthquake | outbreak | unemployment | price_shock
     target: str | None = None      # role key, or null for a random eligible agent
 
 

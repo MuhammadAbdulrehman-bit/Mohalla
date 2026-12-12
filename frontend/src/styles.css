@@ -112,3 +112,12 @@ button.disaster:hover:not(:disabled) { border-color: #c0443a; }
   #logs { left: 8px; top: auto; height: 40vh; }
   .chip.title span { display: none; }
 }
+#views {
+  position: fixed; right: 8px; top: 56px; bottom: 56px; width: min(520px, calc(100vw - 16px));
+  z-index: 6; overflow: auto; background: var(--pn); border: 1px solid var(--bd);
+  border-radius: 10px; padding: 12px; backdrop-filter: blur(8px);
+}
+#views h3 { margin: 12px 0 6px; font-size: 14px; }
+#views h3:first-child { margin-top: 4px; }
+#side .hist { max-height: 220px; overflow-y: auto; }
+pre.metrics { font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }

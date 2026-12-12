@@ -117,13 +117,7 @@ class RealWorldAdapter:
         return rows
 
     def reputation(self, role_key: str) -> dict:
-        # No reputation ledger exists in engine v0 (E22, v1). Say so plainly
-        # instead of inventing a record.
-        return {
-            "agent": role_key,
-            "status": "unknown",
-            "thefts": None,
-            "defaults": None,
-            "aid_given_cents": None,
-            "note": "No reputation ledger in engine v0; records arrive with E22.",
-        }
+        from world.extended import reputation_of
+
+        with self.world.lock:
+            return reputation_of(self.world, role_key)

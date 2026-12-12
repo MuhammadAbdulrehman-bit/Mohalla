@@ -28,10 +28,11 @@ def make_broke(ledger, key):
 def test_rent_moves_from_tenants_to_the_landlord_on_payday(world):
     ledger, state, props = world
     result = collect_rent(ledger, state, props, 7, payday=True)
-    assert len(result["paid"]) == 18
+    assert len(result["paid"]) == 22  # 18 tenants + 4 shop premises
     landlord = props.home_of("student")["owner"]
     assert ledger.balance("student") == e.STARTING_CASH - e.APARTMENT_WEEKLY_RENT
-    assert ledger.balance(landlord) == e.STARTING_CASH + 9 * e.APARTMENT_WEEKLY_RENT
+    assert ledger.balance(landlord) == (e.STARTING_CASH + 9 * e.APARTMENT_WEEKLY_RENT
+                                        + 2 * e.SHOP_WEEKLY_RENT)  # + 2 shops
 
 
 def test_nothing_is_collected_on_a_normal_day(world):
@@ -117,5 +118,5 @@ def test_payday_pays_wages_first_and_then_rent(world):
     ledger, state, props = world
     result = start_of_day(ledger, state, 7, props)
     assert ledger.balance("student") == e.STARTING_CASH + e.dollars(20) - e.APARTMENT_WEEKLY_RENT
-    assert len(result.data["rent"]["paid"]) == 18
+    assert len(result.data["rent"]["paid"]) == 22
     assert ledger.money_check().ok

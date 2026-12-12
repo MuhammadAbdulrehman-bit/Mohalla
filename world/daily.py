@@ -49,12 +49,33 @@ def pay_wages(ledger, state, day):
             failed.append(role["key"])
     return {"paid": paid, "total_cents": total, "failed": failed}
 
+def apply_wear(state, props):
+    """Homes wear down daily; a home in poor condition wears patience."""
+    worn = []
+    rows = props.db.execute(
+        "SELECT id, tenant, condition_points, wear_per_day FROM properties "
+        "WHERE kind IN ('apartment', 'house')").fetchall()
+    with props.db:
+        for prop_id, tenant, condition, wear in rows:
+            new = max(0.0, condition - wear)
+            props.db.execute(
+                "UPDATE properties SET condition_points = ? WHERE id = ?",
+                (new, prop_id))
+            if tenant and new < e.REPAIR_BELOW_CONDITION:
+                worn.append(tenant)
+    for key in worn:
+        if state.get(key)["status"] == "alive":
+            state.change(key, "patience", -1)
+    return worn
+
+
 def start_of_day(ledger, state, day, props=None):
     """Everything the engine does by itself before agents decide."""
     hungry = apply_hunger(state)
     wages = pay_wages(ledger, state, day)
     data = {"day": day, "hungry": hungry, "wages": wages}
-    if props is not None:      # homes exist: collect rent and punish homelessness
+    if props is not None:      # homes exist: wear, rent, homelessness
+        data["worn_homes"] = apply_wear(state, props)
         data["rent"] = collect_rent(ledger, state, props, day, is_payday(day))
         data["homeless"] = apply_homeless(state, props)
     return success("start of day done", **data)

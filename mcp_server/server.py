@@ -6,10 +6,8 @@ default, real engine with --real) and enforces the same gating as
 agents/tool_lists.py on every call: a tool not offered to that agent today
 returns tool_not_available instead of running.
 
-What is deliberately NOT registered here (v0):
-set_price, set_rent, evict, buy/sell_property, lend, repay, steal, attack,
-kill, investigate, arrest — the engine has not built them yet (v1/v2), so
-registering them would promise actions that only ever return not_implemented.
+All contract actions are registered; the engine tool list gates which
+are offered to an agent today (role/state, patience gate for violence).
 
 Action tools (act_buy, act_eat, ...) do NOT apply anything. They validate
 the proposal and return the Action dict; only the engine, via finish_day,
@@ -203,6 +201,65 @@ def act_post_request(role_key: str, amount_cents: int, claimed_severity: int,
 def act_skip(role_key: str) -> dict:
     """Propose doing nothing today."""
     return _act(role_key, {"type": "skip"})
+
+
+@server.tool()
+def inspect_damage(role_key: str) -> dict:
+    """Your home condition and repair need."""
+    return _lookup(role_key, "inspect_damage")
+
+
+@server.tool()
+def assess_loan_risk(role_key: str, target: str) -> dict:
+    """That agent's record for a lending decision."""
+    return _lookup(role_key, "assess_loan_risk", {"target": target})
+
+
+@server.tool()
+def assess_property_roi(role_key: str, price_cents: int = 0,
+                        weekly_rent_cents: int = 0) -> dict:
+    """Rent yield / payback for a property price."""
+    return _lookup(role_key, "assess_property_roi",
+                   {"price_cents": price_cents,
+                    "weekly_rent_cents": weekly_rent_cents})
+
+
+def _simple(kind):
+    def tool(role_key: str, target: str = "", amount_cents: int = 0,
+             item: str = "", quantity: int = 1, property_id: int = 0,
+             price_cents: int = 0, request_id: int = 0,
+             offer_kind: str = "gift", due_day: int = 0) -> dict:
+        action = {"type": kind}
+        if target: action["target"] = target
+        if amount_cents: action["amount_cents"] = amount_cents
+        if item: action["item"] = item
+        if quantity != 1: action["quantity"] = quantity
+        if property_id: action["property_id"] = property_id
+        if price_cents: action["price_cents"] = price_cents
+        if request_id: action["request_id"] = request_id
+        if kind == "make_offer": action["offer_kind"] = offer_kind
+        if due_day: action["due_day"] = due_day
+        return _act(role_key, action)
+    tool.__name__ = f"act_{kind}"
+    tool.__doc__ = f"Propose {kind}. Returns the Action; the engine applies it."
+    return server.tool()(tool)
+
+
+act_work = _simple("work")
+act_repair = _simple("repair")
+act_lend = _simple("lend")
+act_repay = _simple("repay")
+act_make_offer = _simple("make_offer")
+act_steal = _simple("steal")
+act_buy_property = _simple("buy_property")
+act_sell_property = _simple("sell_property")
+act_set_rent = _simple("set_rent")
+act_evict = _simple("evict")
+act_set_price = _simple("set_price")
+act_attack = _simple("attack")
+act_kill = _simple("kill")
+act_investigate = _simple("investigate")
+act_arrest = _simple("arrest")
 
 
 def _not_built(kind: str) -> dict:

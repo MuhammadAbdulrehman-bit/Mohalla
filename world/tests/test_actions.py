@@ -122,12 +122,14 @@ def test_you_cannot_eat_when_the_food_bar_would_overflow(world):
     assert market.inventory_of("nurse") == {"food_grocery": 1}
 
 
-def test_only_food_can_be_eaten(world):
+def test_cake_is_a_treat_not_food(world):
     ledger, state, market = world
     market.add_item("nurse", "cake", 1)
+    before = state.get("nurse")["wellness"]
     result = eat(state, market, "nurse", "cake")
-    assert result.error_code == ErrorCode.INVALID_ARGUMENT
-    assert market.inventory_of("nurse") == {"cake": 1}
+    assert result.ok
+    assert state.get("nurse")["wellness"] == min(100, before + e.CAKE_WELLNESS_GAIN)
+    assert market.inventory_of("nurse") == {}
 
 
 def test_a_dead_agent_cannot_eat(world):

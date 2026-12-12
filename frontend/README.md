@@ -3,7 +3,7 @@
 React + TypeScript + Vite + Three.js. The 3D town design is ported from
 `Mohalla_3D_Town.html`; the fake in-browser economy from that file is
 gone. Everything shown comes from the read-only FastAPI API (`api/`):
-the frontend is an observer, except the **Next day** button (one click = one tick = one day, `POST /tick`, scripted autopilot agents, no LLM/Groq) and the **disaster buttons** (earthquake / outbreak / unemployment, `POST /inject`, optional target agent or random eligible).
+the frontend is an observer, except the **Next day** button (one click = one tick = one day, `POST /tick`, scripted autopilot agents, no LLM/Groq) and the **disaster buttons** (earthquake / outbreak / unemployment / price shock, `POST /inject`, optional target agent or random eligible).
 
 ## Run locally (two terminals, from the repo root)
 

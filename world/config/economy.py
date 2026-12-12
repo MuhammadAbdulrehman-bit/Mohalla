@@ -41,8 +41,10 @@ GOODS = {
     "food_cooked":  {"seller": "tea_stall", "wholesale": dollars(2.80), "start_price": dollars(4.50)},
     "cake":         {"seller": "bakery",    "wholesale": dollars(1.50), "start_price": dollars(3.00)},
     "repair":       {"seller": "hardware",  "wholesale": dollars(1.50), "start_price": dollars(3.00)},
+    "medicine":     {"seller": "pharmacy",  "wholesale": dollars(6.00), "start_price": dollars(10.00)},
 }
-# Medicine is not here: its price comes from illnesses.json later (task E16).
+# Medicine treats the current illness (world/extended.py buy/eat medicine);
+# its wholesale/start price are PLACEHOLDER like the rest.
 
 TEA_STALL_DAILY_STOCK = 10     # PLACEHOLDER: cooked food packs per day, then sold out
 
@@ -221,6 +223,21 @@ EARTHQUAKE_FOOD_PACK_LOSS_CHANCE = 0.5  # each carried food pack may be destroye
 EARTHQUAKE_SHOP_STOCK_LOSS_FRACTION = 0.5
 EARTHQUAKE_PATIENCE_LOSS = 5
 OUTBREAK_ILLNESS_ID = "serious_flu"     # patient zero's illness (illnesses.json)
+PRICE_SHOCK_WHOLESALE_MULTIPLIER = 1.5  # PLACEHOLDER: food wholesale x1.5
+
+# ---------- Extended actions (world/extended.py), all PLACEHOLDER ----------
+WORK_PAY_CENTS = dollars(5)             # one work action (overtime/shift)
+WORK_WELLNESS_LOSS = 2
+CAKE_WELLNESS_GAIN = 3
+MEDICINE_WELLNESS_GAIN = 10
+LOAN_DEFAULT_DUE_DAYS = 7
+PROPERTY_TOOL_MIN_CASH_CENTS = dollars(100)  # property tools shown above this
+RENT_MIN_CENTS = dollars(1)
+RENT_MAX_CENTS = dollars(60)
+ATTACK_WELLNESS_LOSS = 15
+ATTACK_PATIENCE_LOSS = 10
+VIOLENCE_FINE_CENTS = dollars(25)
+EXODUS_HOMELESS_DAYS = 7                # homeless this long + no food money = leaves
 
 # ---------- Endings ----------
 MIN_AGENTS_BEFORE_COLLAPSE = 5          # PLACEHOLDER: the run ends below this
@@ -256,6 +273,7 @@ SHOP_STOCK_CAP = {
     "food_cooked":  TEA_STALL_DAILY_STOCK,
     "cake":         10,                    # PLACEHOLDER
     "repair":       None,
+    "medicine":     20,                    # PLACEHOLDER
 }
 
 # ---------- Request board ----------

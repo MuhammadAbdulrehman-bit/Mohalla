@@ -31,10 +31,10 @@ def test_built_actions_are_not_stubs(kind):
     assert result.error_code != ErrorCode.NOT_IMPLEMENTED
 
 
-def test_agent_is_told_about_a_stubbed_action_next_morning():
+def test_agent_is_told_about_a_failed_action_next_morning():
     world = World(seed=1)
     summary = run_day(world, [{"agent": "nurse", "type": "steal"}])
-    assert summary["results"][0]["error_code"] == "not_implemented"
+    assert summary["results"][0]["ok"] is False   # no target given
     begin_day(world)
     lines = build_observation(world, "nurse").what_changed
-    assert any("steal" in line and "not built yet" in line for line in lines)
+    assert any("steal" in line and "did not work" in line for line in lines)

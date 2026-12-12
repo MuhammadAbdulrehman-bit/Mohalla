@@ -1,6 +1,6 @@
 # Mohalla Dashboard API (`api/`)
 
-FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`. Reads are read-only; the writes are `POST /tick` (forward exactly one day, scripted autopilot agents — no LLM, no Groq keys) and `POST /inject` (user-triggered disaster: earthquake, outbreak, unemployment — see `world/events.py`).
+FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`. Reads are read-only; the writes are `POST /tick` (forward exactly one day, scripted autopilot agents — no LLM, no Groq keys) and `POST /inject` (user-triggered disaster: earthquake, outbreak, unemployment, price shock — see `world/events.py`).
 
 ## Run locally
 

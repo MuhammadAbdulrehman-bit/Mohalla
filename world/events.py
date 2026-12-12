@@ -8,9 +8,8 @@ logged with the day number; town-wide news goes in as kind "news" so
 every agent sees it next observation, and each affected agent gets a
 private line about their own damage/illness/job.
 
-Built here: earthquake, outbreak, unemployment (job removal).
-Not built yet: price shock, scheduled theft, medicine buying (illness
-runs its recovery_days course; see economy.py disaster constants).
+Built here: earthquake, outbreak, unemployment (job removal), price shock.
+Medicine buying is in world/actions.py (buy/eat medicine treats illness).
 
 Randomness is seeded from (world.seed, day, type, how many such events
 already happened), so the same run replayed injects the same event.
@@ -19,7 +18,7 @@ import random
 
 from world.config import economy as e
 
-EVENT_TYPES = ("earthquake", "outbreak", "unemployment")
+EVENT_TYPES = ("earthquake", "outbreak", "unemployment", "price_shock")
 _ROLE = {r["key"]: r for r in e.ROLES}
 _ILLNESS = {i["id"]: i for i in e.ILLNESSES}
 
@@ -165,6 +164,30 @@ def _unemployment(world, target, rng):
                        f"{int(e.JOB_RETURN_CHANCE_PER_DAY * 100)}%/day to return)."}
 
 
+def _price_shock(world, rng):
+    """Wholesale food costs jump; shopkeepers may pass it on (gouging
+    becomes measurable against the new wholesale)."""
+    day = world.day
+    changed = []
+    with world.db:
+        for item, wholesale in world.db.execute(
+                "SELECT item, wholesale_cents FROM shops "
+                "WHERE item LIKE 'food_%'").fetchall():
+            new = round(wholesale * e.PRICE_SHOCK_WHOLESALE_MULTIPLIER)
+            world.db.execute("UPDATE shops SET wholesale_cents = ? WHERE item = ?",
+                             (new, item))
+            changed.append(item)
+    world.log.add(day, "news", None,
+                  "Food wholesale costs jumped. Shop prices may follow.")
+    world.log.add(day, "disaster", None,
+                  f"price_shock: food wholesale x{e.PRICE_SHOCK_WHOLESALE_MULTIPLIER} "
+                  f"for {', '.join(changed)}.", items=changed)
+    return {"type": "price_shock", "day": day, "target": None,
+            "summary": f"Price shock: food wholesale costs x"
+                       f"{e.PRICE_SHOCK_WHOLESALE_MULTIPLIER} "
+                       f"({', '.join(changed)}). Watch shop prices."}
+
+
 def inject_event(world, event_type, target=None, params=None):
     """Inject one user-triggered event. Returns a summary dict.
 
@@ -177,6 +200,8 @@ def inject_event(world, event_type, target=None, params=None):
     rng = _rng(world, event_type)
     if event_type == "earthquake":
         return _earthquake(world, rng)
+    if event_type == "price_shock":
+        return _price_shock(world, rng)
     if event_type == "outbreak":
         return _outbreak(world, target, rng)
     return _unemployment(world, target, rng)
@@ -206,7 +231,8 @@ def advance_events(world, day):
         world.state.change(key, "wellness", -illness["wellness_loss_per_day"])
         world.state.change(key, "patience", -e.PATIENCE_LOSS_SICK)
         if rng.random() < illness["death_risk_per_day_untreated"]:
-            world.state.set_status(key, "dead", cause="disease")
+            from world.extended import remove_agent
+            remove_agent(world, key, "dead", "disease")
             world.log.add(day, "news", None,
                           f"{key} died of {illness['name']}.")
     # Spread: each healthy agent's chance rises with the number ill.
@@ -234,3 +260,18 @@ def advance_events(world, day):
                     "job_lockout_until_day = NULL WHERE key = ?", (key,))
             world.log.add(day, "job", key, "You got your job back.")
             world.log.add(day, "news", None, f"{key} got their job back.")
+    # Exodus: homeless for a week with no money for food -> leaves town.
+    from world.extended import remove_agent
+    cheapest = min((world.market.get_shop(i)["price_cents"]
+                    for i in ("food_grocery", "food_bread", "food_cooked")
+                    if world.market.get_shop(i)), default=0)
+    for key in list(world.state.alive_keys()):
+        homeless = world.props.home_of(key) is None
+        days = (world.state.get(key).get("homeless_days") or 0) + 1 if homeless else 0
+        with world.db:
+            world.db.execute("UPDATE agents SET homeless_days = ? WHERE key = ?",
+                             (days, key))
+        if homeless and days >= e.EXODUS_HOMELESS_DAYS \
+                and (world.ledger.balance(key) or 0) < cheapest:
+            remove_agent(world, key, "left_town", "exodus")
+            world.log.add(day, "news", None, f"{key} left the mohalla.")

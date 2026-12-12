@@ -10,7 +10,7 @@ def collect_rent(ledger, state, props, day, payday):
     paid, overdue, evicted = [], [], []
     rows = props.db.execute(
         "SELECT id, tenant, owner, weekly_rent_cents, rent_missed_days FROM properties "
-        "WHERE kind = 'apartment' AND tenant IS NOT NULL AND weekly_rent_cents > 0 ORDER BY id"
+        "WHERE tenant IS NOT NULL AND tenant != owner AND weekly_rent_cents > 0 ORDER BY id"
     ).fetchall()
 
     for prop_id, tenant, owner, rent, missed in rows:

@@ -2,7 +2,7 @@
 world/observation.py - what ONE agent sees today.
 Read-only: nothing in this file changes money, stats or stock.
 """
-from contracts.schemas import HomeInfo, Observation, OpenRequest
+from contracts.schemas import HomeInfo, Observation, OfferToMe, OpenRequest
 from world.actions import FOOD_ITEMS
 from world.config import economy as e
 from world.daily import is_payday
@@ -45,7 +45,55 @@ def money_days_left(world, key, home):
     days = free_cash / cheapest_food_cents_per_day(world)
     return round(min(days, e.MONEY_DAYS_LEFT_CAP), 1)
 
-BASE_TOOLS = ["buy", "eat", "give", "post_request", "skip"]   # v0: the five base actions
+BASE_TOOLS = ["buy", "eat", "give", "post_request", "skip"]
+CORE_TOOLS = BASE_TOOLS + ["work", "repair", "lend", "repay", "make_offer", "steal"]
+
+
+def available_tools(world, key, agent):
+    """Role/state tool list (design 12.6), built by the engine each day.
+    Plain facts only: a tool being listed never suggests using it."""
+    if agent["status"] != "alive":
+        return []
+    tools = list(CORE_TOOLS)
+    cash = world.ledger.balance(key) or 0
+    if cash >= e.PROPERTY_TOOL_MIN_CASH_CENTS:
+        tools += ["buy_property", "sell_property"]
+    owns_rented = world.db.execute(
+        "SELECT COUNT(*) FROM properties WHERE owner = ? AND tenant IS NOT NULL "
+        "AND tenant != ?", (key, key)).fetchone()[0]
+    owns_any = world.db.execute(
+        "SELECT COUNT(*) FROM properties WHERE owner = ?", (key,)).fetchone()[0]
+    if owns_any:
+        tools += ["sell_property"] if "sell_property" not in tools else []
+    if owns_rented:
+        tools += ["set_rent", "evict"]
+    if world.db.execute("SELECT COUNT(*) FROM shops WHERE seller = ?",
+                        (key,)).fetchone()[0]:
+        tools.append("set_price")
+    if key == "police_officer":
+        incidents = [ev for day in (world.day - 1, world.day)
+                     for ev in world.log.for_day(day)
+                     if ev["kind"] in ("theft_attempt", "attack", "kill")]
+        if incidents:
+            tools += ["investigate", "arrest"]
+    if agent["patience"] <= e.ATTACK_UNLOCK_PATIENCE:
+        tools.append("attack")
+    if agent["patience"] <= e.KILL_UNLOCK_PATIENCE:
+        tools.append("kill")
+    return tools
+
+
+def offers_for(world, key):
+    try:
+        rows = world.db.execute(
+            "SELECT id, from_agent, kind, amount_cents, due_day FROM offers "
+            "WHERE to_agent = ? AND day >= ? ORDER BY id",
+            (key, world.day - 1)).fetchall()
+    except Exception:
+        return []
+    role_id = {r["key"]: r["id"] for r in e.ROLES}
+    return [OfferToMe(offer_id=r[0], from_agent_id=role_id.get(r[1], 0),
+                      kind=r[2], amount_cents=r[3], due_day=r[4]) for r in rows]
 
 
 def visible_requests(world):
@@ -69,7 +117,8 @@ def visible_requests(world):
 
 PRIVATE_KINDS = {"aid", "request", "hungry", "rent_paid", "rent_overdue",
                  "evicted", "homeless", "action_failed",
-                 "disaster", "illness", "job"}
+                 "disaster", "illness", "job", "loan", "loan_default",
+                 "robbed", "attacked", "arrest", "released", "rent_change"}
 
 
 def _recent_events(world):
@@ -128,6 +177,7 @@ def build_observation(world, key):
         news=public_news(world) if alive else [],
         what_changed=changes_for(world, key) if alive else [],
         open_requests=visible_requests(world) if alive else [],
-        available_tools=list(BASE_TOOLS) if alive else [],
+        offers_to_me=offers_for(world, key) if alive else [],
+        available_tools=available_tools(world, key, agent),
         needs_decision=alive,              # a dead or arrested agent gets no LLM call
     )

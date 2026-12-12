@@ -13,7 +13,8 @@ def test_canned_observation_matches_the_contracts():
     assert obs.role_key == "nurse"
     assert obs.cash_cents == 5000
     assert obs.food_days_left == 3
-    assert obs.available_tools == ["buy", "eat", "give", "post_request", "skip"]
+    assert obs.available_tools[:5] == ["buy", "eat", "give", "post_request", "skip"]
+    assert "steal" in obs.available_tools and "lend" in obs.available_tools
     assert obs.needs_decision is True
     # The one canned decision: the student asks for help.
     assert len(obs.open_requests) == 1
@@ -49,13 +50,12 @@ def test_buy_from_own_shop_is_rejected():
     assert result.error_code == ErrorCode.INVALID_ARGUMENT
 
 
-def test_stubbed_actions_return_not_implemented():
+def test_extended_actions_work_in_fake_world():
     world = FakeWorld()
-    for kind in ["lend", "repair", "buy_property", "set_price", "steal",
-                 "attack", "kill", "investigate", "arrest", "work"]:
+    for kind in ["repair", "buy_property", "set_price", "attack", "kill",
+                 "investigate", "arrest", "work"]:
         result = world.apply_action({"agent": "nurse", "type": kind})
-        assert not result.ok, kind
-        assert result.error_code == ErrorCode.NOT_IMPLEMENTED, kind
+        assert result.ok, kind
 
 
 def test_money_is_conserved_over_a_fake_day():

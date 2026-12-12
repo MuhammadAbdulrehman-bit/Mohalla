@@ -36,7 +36,7 @@ export async function tickDay(): Promise<TownData> {
   return fetchTown();
 }
 
-export type DisasterType = "earthquake" | "outbreak" | "unemployment";
+export type DisasterType = "earthquake" | "outbreak" | "unemployment" | "price_shock";
 
 /** Inject a user-triggered disaster (POST /inject), then re-read all. */
 export async function injectDisaster(
@@ -55,3 +55,30 @@ export async function injectDisaster(
 
 export const dollars = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+
+export interface PropertyRow {
+  id: number; kind: string; colony: string | null; owner: string;
+  tenant: string | null; weekly_rent_cents: number;
+  value_cents: number | null; condition_points: number;
+}
+export interface LedgerRow {
+  id: number; day: number; from: string; to: string;
+  amount_cents: number; reason: string;
+}
+export interface TownViews {
+  properties: PropertyRow[];
+  ledger: LedgerRow[];
+  full: Record<string, unknown>;
+}
+export async function fetchViews(): Promise<TownViews> {
+  const [properties, ledger, full] = await Promise.all([
+    get<PropertyRow[]>("/properties"),
+    get<LedgerRow[]>("/ledger"),
+    get<Record<string, unknown>>("/metrics/full"),
+  ]);
+  return { properties, ledger, full };
+}
+export async function fetchHistory(roleKey: string) {
+  return get<{ day: number; kind: string; text: string }[]>(
+    `/agents/${roleKey}/history`);
+}
