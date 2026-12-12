@@ -3,7 +3,7 @@
 React + TypeScript + Vite + Three.js. The 3D town design is ported from
 `Mohalla_3D_Town.html`; the fake in-browser economy from that file is
 gone. Everything shown comes from the read-only FastAPI API (`api/`):
-the frontend is an observer and never changes the world.
+the frontend is an observer, except the **Next day** button: one click is one tick = one day, via `POST /tick` (scripted autopilot agents, no LLM/Groq).
 
 ## Run locally (two terminals, from the repo root)
 
@@ -33,10 +33,12 @@ Open http://127.0.0.1:5173
 | Open requests (Logs panel) | `GET /requests` |
 | Events feed (Logs panel) | `GET /events` |
 | Agent panel (click a figure) | `GET /state` agent snapshot |
+| Agent stats table (all 20) | `GET /state` agents |
+| Next day button | `POST /tick`, then re-reads everything |
 
-The page polls every 3 seconds. Note `api.serve` serves a *finished*
-run, so the day does not advance while you watch — restart the API with
-more `--days` to see a later town. Agent figures stand at their
+The page polls every 3 seconds. `api.serve --days N` plays N autopilot
+days before serving; use `--days 0` to start at day 0 and step forward
+yourself with the Next day button, one tick at a time. Agent figures stand at their
 workplaces with a gentle idle wander; positions are visual only, not
 simulation state. Disaster/earthquake buttons from the original HTML
 were removed: those systems are not in the engine yet.

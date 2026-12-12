@@ -48,6 +48,18 @@ button:hover { border-color: var(--ac); }
   border-radius: 10px; padding: 12px; backdrop-filter: blur(8px);
 }
 #logs h3 { margin: 8px 0 6px; font-size: 14px; }
+#stats {
+  position: fixed; right: 8px; top: 56px; bottom: 56px; width: min(560px, calc(100vw - 16px));
+  z-index: 6; overflow: auto; background: var(--pn); border: 1px solid var(--bd);
+  border-radius: 10px; padding: 12px; backdrop-filter: blur(8px);
+}
+#stats h3 { margin: 4px 0 8px; font-size: 14px; }
+#stats table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+#stats th, #stats td { text-align: left; padding: 4px 6px; border-bottom: 1px dashed var(--bd); white-space: nowrap; }
+#stats th { color: var(--mut); font-weight: 600; }
+#stats tbody tr { cursor: pointer; }
+#stats tbody tr:hover, #stats tbody tr.sel { background: rgba(42, 111, 98, .14); }
+button:disabled { opacity: .55; cursor: default; }
 .lg { padding: 4px 0; border-bottom: 1px dashed var(--bd); font-size: 13px; }
 .lg small { color: var(--mut); margin-right: 6px; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }

@@ -1,6 +1,6 @@
-# Mohalla Read-Only API (`api/`)
+# Mohalla Dashboard API (`api/`)
 
-Strictly read-only (`GET` only) FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`.
+FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`. Reads are read-only; the one write is `POST /tick`, which forwards the town by exactly one day (one tick) using the scripted autopilot agents — no LLM, no Groq keys.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ python -m api.serve --days 7 --seed 1 --port 8000
 - OpenAPI JSON schema: `http://127.0.0.1:8000/openapi.json`
 - CORS allowed origins: `http://localhost:5173`, `http://127.0.0.1:5173`
 
-## Endpoints (v0.1)
+## Endpoints
 
 | Method | Path | Query params | Response model | Notes |
 |---|---|---|---|---|
@@ -23,6 +23,7 @@ python -m api.serve --days 7 --seed 1 --port 8000
 | `GET` | `/events` | `day` (`int >= 0`, optional) | `list[WorldEvent]` | Events for `day`, or current `world.day` if omitted |
 | `GET` | `/requests` | — | `list[OpenRequest]` | Open help requests on the board |
 | `GET` | `/metrics` | — | `MetricsSnapshot` | Gini, top wealth share, alive count, aid given, theft attempts, evictions |
+| `POST` | `/tick` | — | `TownSnapshot` | Forward exactly one day (autopilot agents), return the new state |
 
 ## Generating TypeScript types (for Frontend / S4 & F2)
 
