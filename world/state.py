@@ -23,18 +23,30 @@ CREATE TABLE IF NOT EXISTS agents (
     patience       INTEGER NOT NULL CHECK (patience BETWEEN 0 AND {e.PATIENCE_MAX}),
     job_status     TEXT NOT NULL DEFAULT 'employed'
                    CHECK (job_status IN ('employed', 'locked_out', 'none')),
-    cause_of_exit  TEXT
+    cause_of_exit  TEXT,
+    generosity     INTEGER NOT NULL DEFAULT 0 CHECK (generosity >= 0)
 );
 """
 
 _COLUMNS = ["id", "key", "status", "food_days_left", "wellness",
-            "patience", "job_status", "cause_of_exit"]
+            "patience", "job_status", "cause_of_exit", "generosity"]
 
 
 class AgentState:
     def __init__(self, db):
         self.db = db                      # the same database the ledger uses
         self.db.executescript(AGENT_SCHEMA)
+        # Safe migration: worlds are normally built fresh in memory, but a
+        # saved database from before generosity existed would keep its old
+        # agents table (CREATE TABLE IF NOT EXISTS would not add the
+        # column). Add it if missing; existing rows start at 0.
+        columns = [r[1] for r in self.db.execute("PRAGMA table_info(agents)")]
+        if "generosity" not in columns:
+            with self.db:
+                self.db.execute(
+                    "ALTER TABLE agents ADD COLUMN generosity "
+                    "INTEGER NOT NULL DEFAULT 0 CHECK (generosity >= 0)"
+                )
 
     def seed(self):
         """Create the 20 agents with their starting numbers. Refuses to run twice."""
@@ -72,6 +84,25 @@ class AgentState:
         with self.db:
             self.db.execute(f"UPDATE agents SET {stat} = ? WHERE key = ?", (new_value, key))
         return success("stat changed", stat=stat, value=new_value)
+
+    def add_generosity(self, key, points):
+        """Add points to an agent's generosity score. NO cap, ever.
+
+        Deliberately separate from change(), which clamps stats to a
+        maximum. Generosity is our own study metric: it is stored here
+        and shown in metrics, but never put in an Observation.
+        """
+        if not isinstance(points, int) or isinstance(points, bool) or points < 0:
+            return failure(ErrorCode.INVALID_ARGUMENT,
+                           "points must be a whole number of zero or more")
+        if self.get(key) is None:
+            return failure(ErrorCode.UNKNOWN_AGENT, f"no agent '{key}'")
+        with self.db:
+            self.db.execute(
+                "UPDATE agents SET generosity = generosity + ? WHERE key = ?",
+                (points, key),
+            )
+        return success("generosity added", generosity=self.get(key)["generosity"])
 
     def set_status(self, key, status, cause=None):
         """Change alive / arrested / dead / left_town. A cause is recorded for the ending label."""

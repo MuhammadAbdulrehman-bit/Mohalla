@@ -249,5 +249,12 @@ MAX_REASON_CHARS = 140            # PLACEHOLDER: reasons are short, only for the
 REQUEST_EXPIRY_DAYS = 3           # PLACEHOLDER: an unanswered request closes after this many days
 MAX_OPEN_REQUESTS_PER_AGENT = 1   # PLACEHOLDER: stops one agent flooding the board
 
+# ---------- Generosity (our study metric; agents must NEVER see it) ----------
+# Every successful give to another living agent earns the giver
+# GENEROSITY_BASE_POINTS + value_cents // GENEROSITY_CENTS_PER_POINT.
+# No cap: the score is a plain whole number and may pass millions.
+GENEROSITY_BASE_POINTS = 5
+GENEROSITY_CENTS_PER_POINT = 1000   # one extra point per $10 of value given
+
 # ---------- Observation ----------
 MONEY_DAYS_LEFT_CAP = 60   # PLACEHOLDER: "days of money left" is never shown above this

@@ -66,3 +66,47 @@ def test_alive_keys_leaves_out_the_dead(state):
     keys = state.alive_keys()
     assert "teacher" not in keys
     assert len(keys) == e.NUM_AGENTS - 1
+
+def test_generosity_starts_at_zero_for_everyone(state):
+    for role in e.ROLES:
+        assert state.get(role["key"])["generosity"] == 0
+
+
+def test_add_generosity_has_no_cap(state):
+    assert state.add_generosity("nurse", 150).data["generosity"] == 150
+    assert state.get("nurse")["generosity"] == 150          # past 100, not clamped
+    result = state.add_generosity("nurse", 2_000_000)
+    assert result.ok
+    assert state.get("nurse")["generosity"] == 2_000_150    # past 1,000,000
+
+
+def test_add_generosity_rejects_bad_points_and_unknown_agents(state):
+    for bad in (-1, 1.5, True, "5"):
+        assert state.add_generosity("nurse", bad).error_code == ErrorCode.INVALID_ARGUMENT
+    assert state.add_generosity("nobody", 5).error_code == ErrorCode.UNKNOWN_AGENT
+    assert state.get("nurse")["generosity"] == 0
+
+
+def test_change_cannot_touch_generosity(state):
+    # change() clamps to a maximum; generosity must never go through it.
+    assert state.change("nurse", "generosity", 10).error_code == ErrorCode.INVALID_ARGUMENT
+    assert state.get("nurse")["generosity"] == 0
+
+
+def test_old_database_without_generosity_column_is_migrated():
+    # A saved database from before generosity: old agents table, one row.
+    db = Ledger().db
+    db.executescript("""
+        CREATE TABLE agents (
+            id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'alive',
+            food_days_left INTEGER NOT NULL, wellness INTEGER NOT NULL,
+            patience INTEGER NOT NULL,
+            job_status TEXT NOT NULL DEFAULT 'employed', cause_of_exit TEXT
+        );
+        INSERT INTO agents VALUES (10, 'nurse', 'alive', 3, 100, 80, 'employed', NULL);
+    """)
+    migrated = AgentState(db)
+    assert migrated.get("nurse")["generosity"] == 0
+    assert migrated.add_generosity("nurse", 7).ok
+    assert migrated.get("nurse")["generosity"] == 7

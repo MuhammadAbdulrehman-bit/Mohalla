@@ -59,6 +59,26 @@ def buyable_items(role_key: str, prices: list[dict] | None = None) -> list[str]:
             and seller_for_item(item, prices) != role_key]
 
 
+# ---------- requester role name ----------
+# open_requests carry the requester as a numeric from_agent_id, but give
+# needs a role name ("target"). Show both: the id as-is, plus from_agent
+# with the exact role-key spelling used in the valid-recipient list, so an
+# agent can tell factory_worker_1/2/3 (and landlord_1/2) apart. The map
+# comes from the roster (world.config.economy.ROLES), not from who is
+# alive today, so a request from a now-dead agent still shows its name
+# and never crashes; the valid-recipient list is what says who can
+# actually be given to. An id not in the roster maps to None.
+
+ROLE_NAME_BY_AGENT_ID = {r["id"]: r["key"] for r in e.ROLES}
+
+
+def role_name_for_agent_id(agent_id) -> str | None:
+    """Role key for a numeric agent id, or None if not in the roster."""
+    if isinstance(agent_id, bool) or not isinstance(agent_id, int):
+        return None
+    return ROLE_NAME_BY_AGENT_ID.get(agent_id)
+
+
 # ---------- look-up tools ----------
 
 LOOKUP_TOOL_NAMES = [
@@ -203,6 +223,7 @@ def rank_requests(obs: Observation) -> ToolResult:
         "requests ranked by claimed severity",
         requests=[
             {"request_id": r.request_id, "from_agent_id": r.from_agent_id,
+             "from_agent": role_name_for_agent_id(r.from_agent_id),
              "amount_cents": r.amount_cents, "claimed_severity": r.claimed_severity}
             for r in ranked
         ],

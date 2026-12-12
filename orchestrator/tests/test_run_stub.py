@@ -211,3 +211,30 @@ def test_action_log_decision_source_no_llm_action(tmp_path):
     lines = _action_lines(tmp_path, FakeWorld(seed=1), EmptyLLM())
     assert all(l["decision_source"] == "default" for l in lines)
     assert all(l["decision_source_reason"] == "no_llm_action" for l in lines)
+
+
+# ---------- max_give_cents on give action log lines ----------
+
+def test_action_log_give_line_carries_morning_max_give(tmp_path):
+    """A give line records the giving limit that applied that morning
+    (pre-action), so the amount can be read against its limit. Fake
+    world morning: cash 5000, rent 1200, one week of food 3 x 400 =
+    1200, safe 2600, max_give 1300. The nurse gives 500, leaving 4500;
+    the logged limit must still be the morning 1300, not the
+    post-action 1050. Non-give lines carry None."""
+    class GiveLLM:
+        def decide(self, obs, persona, tool_history, error=None):
+            if obs.role_key == "nurse":
+                return {"action": {"agent": "nurse", "type": "give",
+                                   "target": "teacher",
+                                   "amount_cents": 500}}
+            return {"action": {"agent": obs.role_key, "type": "skip"}}
+
+    lines = _action_lines(tmp_path, FakeWorld(seed=1), GiveLLM())
+    nurse = [l for l in lines if l["agent"] == "nurse"]
+    assert len(nurse) == 1
+    assert nurse[0]["result"]["ok"] is True
+    assert nurse[0]["cash_cents"] == 4500  # state AFTER the give
+    assert nurse[0]["max_give_cents"] == 1300  # limit BEFORE it
+    assert all(l["max_give_cents"] is None for l in lines
+               if l["tool"] != "give")

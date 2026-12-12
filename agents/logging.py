@@ -76,7 +76,8 @@ class CallLogger:
                hunger: int | None = None, cash_cents: int | None = None,
                food_owned: dict | None = None,
                decision_source: str | None = None,
-               decision_source_reason: str | None = None) -> None:
+               decision_source_reason: str | None = None,
+               max_give_cents: int | None = None) -> None:
         """One action line, written AFTER the engine runs the action.
 
         ok is True/False from the engine result — never None in a finished
@@ -93,6 +94,10 @@ class CallLogger:
         decision_source is "llm" or "default" (skip-turn and every
         default fallback); decision_source_reason says which default
         path, or None for an LLM decision.
+        max_give_cents is the giving limit that applied to this agent
+        that morning (pre-action state), set on give lines only and
+        None on every other action line, so a give can be read against
+        the limit it was chosen under.
         """
         food_owned = dict(food_owned) if food_owned else {}
         self.log({
@@ -104,5 +109,6 @@ class CallLogger:
             "food_owned_total": sum(food_owned.values()),
             "decision_source": decision_source,
             "decision_source_reason": decision_source_reason,
+            "max_give_cents": max_give_cents,
             "tokens": 0, "seconds": 0.0, "key_used": None,
         })
