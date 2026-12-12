@@ -1,5 +1,8 @@
 """
-api/main.py - the READ-ONLY API for the dashboard. It never changes the world.
+api/main.py - the dashboard API. Reads are read-only; the one write is
+POST /tick, which forwards the town by exactly one day (one tick) using
+the scripted autopilot agents (world/autopilot.py — no LLM, no Groq
+keys, same agents api.serve plays before serving).
 """
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contracts.schemas import (
     AgentSnapshot, MetricsSnapshot, Observation, OpenRequest, TownSnapshot, WorldEvent,
 )
+from world.autopilot import run_autopilot
 from world.observation import build_observation
 from world.snapshot import (
     agent_snapshot, events_for, metrics_snapshot, open_requests, town_snapshot,
@@ -16,10 +20,10 @@ DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
 def create_app(world):
-    app = FastAPI(title="Mohalla API (read-only)")
+    app = FastAPI(title="Mohalla API")
     app.add_middleware(
         CORSMiddleware, allow_origins=DASHBOARD_ORIGINS,
-        allow_methods=["GET"], allow_headers=["*"],
+        allow_methods=["GET", "POST"], allow_headers=["*"],
     )
 
     @app.get("/health")
@@ -61,5 +65,12 @@ def create_app(world):
     def metrics():
         with world.lock:
             return metrics_snapshot(world)
+
+    @app.post("/tick", response_model=TownSnapshot)
+    def tick():
+        """Forward the town by one tick = one day, then return the new state."""
+        with world.lock:
+            run_autopilot(world, 1)
+            return town_snapshot(world)
 
     return app

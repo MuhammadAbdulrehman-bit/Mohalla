@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, dollars, fetchTown, type TownData } from "./api";
+import { API_BASE, dollars, fetchTown, tickDay, type TownData } from "./api";
 import { Town, groupOf, type Pick } from "./town";
 import type { AgentSnapshot } from "./types";
 
@@ -34,6 +34,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [ticking, setTicking] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -54,6 +56,20 @@ export default function App() {
     const timer = setInterval(() => void refresh(), 3000);
     return () => { clearInterval(timer); town.dispose(); townRef.current = null; };
   }, [refresh]);
+
+  const nextDay = useCallback(async () => {
+    setTicking(true);
+    try {
+      const town = await tickDay();
+      setData(town);
+      setError(null);
+      townRef.current?.setAgents(town.state.agents);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTicking(false);
+    }
+  }, []);
 
   useEffect(() => {
     townRef.current?.select(pick?.kind === "agent" ? pick.roleKey : null);
@@ -81,6 +97,10 @@ export default function App() {
           </div>
         )}
         <div className="sp" />
+        <button onClick={() => void nextDay()} disabled={ticking || !data}>
+          {ticking ? "Ticking…" : "Next day ▸"}
+        </button>
+        <button onClick={() => setShowStats((s) => !s)}>Agent stats</button>
         <button onClick={() => void refresh()}>Refresh</button>
         <button onClick={() => setShowLogs((s) => !s)}>
           Logs{data ? ` (${data.events.length + data.requests.length})` : ""}
@@ -129,6 +149,41 @@ export default function App() {
               )}
             </>
           ) : null}
+        </div>
+      )}
+
+      {showStats && data && (
+        <div id="stats">
+          <h3>All agents — day {data.state.day} ({data.state.agents.length})</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Agent</th><th>Cash</th><th>Food</th><th>Well</th>
+                <th>Pat</th><th>Status</th><th>Job</th><th>Home</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.state.agents.map((a) => (
+                <tr
+                  key={a.role_key}
+                  className={pick?.kind === "agent" && pick.roleKey === a.role_key ? "sel" : ""}
+                  onClick={() => setPick({ kind: "agent", roleKey: a.role_key })}
+                >
+                  <td>
+                    <span className="dot" style={{ background: GROUP_HEX[groupOf(a.role_key)] }} />
+                    {a.role_key}{a.is_ill ? " 🤒" : ""}
+                  </td>
+                  <td>{dollars(a.cash_cents)}</td>
+                  <td>{a.food_days_left}</td>
+                  <td>{a.wellness}</td>
+                  <td>{a.patience}</td>
+                  <td>{a.status}</td>
+                  <td>{a.job_status}</td>
+                  <td>{a.home_type}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

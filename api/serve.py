@@ -1,5 +1,5 @@
 """
-api/serve.py - play a finished autopilot run, then serve it read-only.
+api/serve.py - play an autopilot run, then serve it (POST /tick steps one more day).
 Example:  python -m api.serve --days 7 --seed 1 --port 8000
 """
 import argparse
@@ -20,7 +20,7 @@ def main():
 
     world = World(seed=args.seed)
     run_autopilot(world, args.days)
-    print(f"Serving a finished run: day {world.day}. Docs: http://127.0.0.1:{args.port}/docs")
+    print(f"Serving town at day {world.day}. Docs: http://127.0.0.1:{args.port}/docs")
     uvicorn.run(create_app(world), host="127.0.0.1", port=args.port)
 
 

@@ -1,4 +1,5 @@
-"""Safety checks for the read-only API."""
+"""Safety checks for the dashboard API: reads change nothing, and the
+only write is POST /tick forwarding exactly one day."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -75,7 +76,7 @@ def test_metrics_are_sane(client):
     assert m["alive_count"] == e.NUM_AGENTS
 
 
-def test_nothing_can_be_written_through_the_api(client):
+def test_nothing_else_can_be_written_through_the_api(client):
     for path in ("/state", "/agents/nurse", "/events", "/metrics", "/health"):
         assert client.post(path).status_code == 405
         assert client.put(path).status_code == 405
@@ -95,3 +96,18 @@ def test_reading_every_endpoint_changes_nothing(client, world):
 def test_the_dashboard_origin_is_allowed(client):
     response = client.get("/health", headers={"Origin": "http://localhost:5173"})
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_tick_forwards_exactly_one_day(client, world):
+    # Runs last: it is the one test that changes the shared world.
+    before = world.day
+    response = client.post("/tick")
+    assert response.status_code == 200
+    snap = TownSnapshot(**response.json())
+    assert snap.day == before + 1
+    assert world.day == before + 1
+    assert len(snap.agents) == e.NUM_AGENTS
+    assert snap.money.ok
+    # A second tick is one more day, not two.
+    assert client.post("/tick").json()["day"] == before + 2
+    assert client.get("/health").json() == {"ok": True, "day": before + 2}

@@ -28,5 +28,13 @@ export async function fetchTown(): Promise<TownData> {
   return { state, requests, events, metrics };
 }
 
+/** Forward the town by one tick = one day (POST /tick), then re-read all. */
+export async function tickDay(): Promise<TownData> {
+  const res = await fetch(`${API_BASE}/tick`, { method: "POST" });
+  if (!res.ok) throw new Error(`/tick -> HTTP ${res.status}`);
+  await res.json();
+  return fetchTown();
+}
+
 export const dollars = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
