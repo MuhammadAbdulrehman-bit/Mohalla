@@ -76,10 +76,67 @@ LOOKUP_TOOL_NAMES = [
 
 ACTION_TOOL_NAMES = ["buy", "eat", "give", "post_request", "skip"]
 
+# ---------- giving limit ----------
+# The one setting for how much of the safe amount may be given in a day.
+# Everything else (validator, prompt, compute_safe_donation) derives the
+# limit from this; do not hard-code the fraction anywhere else.
+GIVE_FRACTION_OF_SAFE = 0.5
 
-def _cheapest_food_cents(prices: list[dict]) -> int | None:
-    food = [p["price_cents"] for p in prices if p["item"] in FOOD_ITEMS]
-    return min(food) if food else None
+
+def _cheapest_food_cents(prices: list[dict] | None = None) -> int:
+    """Cheapest food pack price. Live prices when given; without them the
+    static economy start prices, mirroring seller_for_item's fallback."""
+    if prices:
+        food = [p["price_cents"] for p in prices if p["item"] in FOOD_ITEMS]
+        if food:
+            return min(food)
+    return min(e.GOODS[item]["start_price"] for item in FOOD_ITEMS)
+
+
+def safe_amount_cents(cash_cents: int, weekly_rent_cents: int,
+                      one_week_food_cents: int) -> int:
+    """Cash left after setting aside one week of rent and one week of
+    food, never below 0."""
+    return max(0, cash_cents - weekly_rent_cents - one_week_food_cents)
+
+
+def max_give_from_safe(safe_cents: int) -> int:
+    """Most that may be given from a safe amount, in whole cents.
+    Truncates, so the limit never rounds up."""
+    return int(safe_cents * GIVE_FRACTION_OF_SAFE)
+
+
+def _one_week_food_cents(prices: list[dict] | None = None) -> int:
+    # One food pack covers DAYS_PER_FOOD_PACK days; a week needs ceil(7/3).
+    packs_per_week = -(-e.DAYS_PER_WEEK // e.DAYS_PER_FOOD_PACK)
+    return _cheapest_food_cents(prices) * packs_per_week
+
+
+def max_give_cents(obs: Observation, prices: list[dict] | None = None) -> int:
+    """Today's money-giving limit for this agent, in whole cents.
+
+    safe_amount = cash - one week of rent - one week of food (never
+    below 0); the limit is GIVE_FRACTION_OF_SAFE of that. The agent may
+    give any whole-cent amount from 1 cent up to this limit.
+    """
+    safe = safe_amount_cents(obs.cash_cents, obs.home.weekly_rent_cents,
+                             _one_week_food_cents(prices))
+    return max_give_from_safe(safe)
+
+
+def format_dollars(cents: int) -> str:
+    """Whole cents as dollars, exact: $15, $15.50, $0, $0.01."""
+    dollars, rest = divmod(cents, 100)
+    if rest == 0:
+        return f"${dollars}"
+    return f"${dollars}.{rest:02d}"
+
+
+def max_give_prompt_line(obs: Observation,
+                         prices: list[dict] | None = None) -> str:
+    """The giving limit as one plain fact for the prompt. No amount is
+    suggested beyond the limit itself."""
+    return f"The most you can give today is {format_dollars(max_give_cents(obs, prices))}."
 
 
 def compute_runway(obs: Observation, prices: list[dict]) -> ToolResult:
@@ -95,24 +152,25 @@ def compute_runway(obs: Observation, prices: list[dict]) -> ToolResult:
     )
 
 
-def compute_safe_donation(obs: Observation, prices: list[dict], amount_cents: int) -> ToolResult:
-    """What can safely be given: cash minus one week of rent and one week of food.
+def compute_safe_donation(obs: Observation, prices: list[dict] | None,
+                          amount_cents: int) -> ToolResult:
+    """Whether an amount is within today's giving limit.
 
-    The engine's money_days_left already sets rent aside; this makes the same
-    arithmetic explicit so the LLM can see the number it is deciding on.
+    safe_amount = cash minus one week of rent and one week of food
+    (never below 0); max_give is GIVE_FRACTION_OF_SAFE of that, the same
+    limit the validator enforces. No amount is suggested.
     """
     if not isinstance(amount_cents, int) or isinstance(amount_cents, bool) or amount_cents <= 0:
         return failure(ErrorCode.INVALID_AMOUNT, "amount must be a whole number of cents above zero")
-    cheapest = _cheapest_food_cents(prices) or 0
-    # One food pack covers DAYS_PER_FOOD_PACK days; a week needs ceil(7/3) packs.
-    packs_per_week = -(-e.DAYS_PER_WEEK // e.DAYS_PER_FOOD_PACK)
-    one_week_food = cheapest * packs_per_week
-    safe = max(0, obs.cash_cents - obs.home.weekly_rent_cents - one_week_food)
+    safe = safe_amount_cents(obs.cash_cents, obs.home.weekly_rent_cents,
+                             _one_week_food_cents(prices))
+    max_give = max_give_from_safe(safe)
     return success(
         "safe donation computed",
         amount_cents=amount_cents,
         safe_amount_cents=safe,
-        affordable=amount_cents <= safe,
+        max_give_cents=max_give,
+        affordable=amount_cents <= max_give,
     )
 
 
@@ -205,14 +263,18 @@ def execute_lookup(adapter, memory, obs: Observation, tool: str, args: dict | No
 
 # ---------- action tools: build (propose) only, never execute ----------
 
-def build_action(obs: Observation, action: dict, prices: list[dict] | None = None) -> ToolResult:
+def build_action(obs: Observation, action: dict, prices: list[dict] | None = None,
+                 recipient_names: list[str] | None = None) -> ToolResult:
     """Validate the shape of a proposed final action and return it as data.
 
     This does NOT apply the action. Only the engine, via finish_day, does.
     `prices` (adapter.market_prices()) is the live seller source for the
     own-shop buy check; without it the static economy mapping is used.
+    `recipient_names` is the valid give "target" list (other living
+    agents); without it every other role is valid.
     """
-    ok, error = validate_action(obs, action, prices=prices)
+    ok, error = validate_action(obs, action, prices=prices,
+                                recipient_names=recipient_names)
     if not ok:
         return failure(ErrorCode.INVALID_ARGUMENT, error)
     return success("action proposed", action={**action, "agent": obs.role_key})
@@ -228,13 +290,19 @@ def stubbed_action(kind: str) -> ToolResult:
 # ---------- validator (A2/A3: the retry loop) ----------
 
 def validate_action(obs: Observation, action: dict | None,
-                    prices: list[dict] | None = None) -> tuple[bool, str]:
+                    prices: list[dict] | None = None,
+                    recipient_names: list[str] | None = None) -> tuple[bool, str]:
     """Check a proposed final action against the observation.
 
     Returns (True, "") or (False, "why not"). Checks only what the agent can
     know from its observation; the engine re-checks everything at apply time.
     `prices` (adapter.market_prices()) is the live seller source for the
     own-shop buy check; without it the static economy mapping is used.
+    `recipient_names` (other living agents, the same list the prompt
+    shows) is the valid give "target" list; without it every other role
+    is valid, matching the prompt fallback. An invented target is
+    rejected here, so the agent gets its normal retries and the day is
+    not burned on an engine unknown_agent failure.
     """
     if not isinstance(action, dict):
         return False, "action must be an object"
@@ -275,11 +343,26 @@ def validate_action(obs: Observation, action: dict | None,
         item = action.get("item")
         if target == obs.role_key:
             return False, "you cannot give to yourself"
+        valid_recipients = recipient_names
+        if valid_recipients is None:
+            valid_recipients = [r["key"] for r in e.ROLES
+                                if r["key"] != obs.role_key]
+        if target not in valid_recipients:
+            return False, f"'{target}' is not a valid recipient name"
         if (amount is None) == (item is None):
             return False, "give money or goods, not both and not neither"
         if amount is not None:
             if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
                 return False, "amount must be a whole number of cents above zero"
+            # Giving limit: any whole-cent amount up to max_give is
+            # allowed; above it is rejected here (normal retries, the
+            # day is not burned). The message states the limit only —
+            # no amount is suggested.
+            max_give = max_give_cents(obs, prices)
+            if amount > max_give:
+                return False, (f"you can give at most "
+                               f"{format_dollars(max_give)} "
+                               f"({max_give} cents) today")
             if amount > obs.cash_cents:
                 return False, "you do not have that much cash"
         else:

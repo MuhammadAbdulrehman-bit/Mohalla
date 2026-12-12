@@ -48,7 +48,7 @@ TOOL_DESCRIPTIONS = {
     "skip": "take no action today",
     # Look-ups (check facts only; never change the world).
     "compute_runway": 'args {} — your cash, money days left, cheapest food price, rent, next payday',
-    "compute_safe_donation": 'args {"amount_cents": <whole cents>} — whether that amount is within cash minus a week of rent and food',
+    "compute_safe_donation": 'args {"amount_cents": <whole cents>} — whether that amount is within today\'s giving limit, and what that limit is',
     "lookup_reputation": 'args {"target": "<role key>"} — what is known about that agent\'s record',
     "list_market": "args {} — every good's seller, price and stock",
     "recall": 'args {"query": "<text>"} — your own memories matching the text',
