@@ -17,12 +17,13 @@ from agents.tools import (
     max_give_from_safe,
     max_give_prompt_line,
     own_shop_items,
+    role_name_for_agent_id,
     safe_amount_cents,
     seller_for_item,
     stubbed_action,
     validate_action,
 )
-from contracts.schemas import ErrorCode
+from contracts.schemas import ErrorCode, OpenRequest
 from world.config import economy as e
 
 
@@ -179,6 +180,52 @@ def test_rank_requests_puts_the_highest_claim_first():
     result = execute_lookup(FakeWorld(), MemoryStore(), obs, "rank_requests")
     assert result.ok
     assert result.data["requests"][0]["claimed_severity"] == 4
+
+
+def test_role_name_for_agent_id_all_20():
+    expected = [
+        "grocery_owner", "bakery_owner", "hardware_owner", "pharmacist",
+        "tea_stall_owner", "landlord_1", "landlord_2", "police_officer",
+        "doctor", "nurse", "teacher", "accountant", "factory_worker_1",
+        "factory_worker_2", "factory_worker_3", "day_laborer",
+        "domestic_helper", "security_guard", "student", "pensioner",
+    ]
+    assert [role_name_for_agent_id(i) for i in range(1, 21)] == expected
+    # Same spelling as the roster / valid-recipient list, in roster order.
+    assert expected == [r["key"] for r in e.ROLES]
+    assert role_name_for_agent_id(15) == "factory_worker_3"
+    # Unknown ids do not crash.
+    assert role_name_for_agent_id(0) is None
+    assert role_name_for_agent_id(21) is None
+    assert role_name_for_agent_id(999) is None
+    assert role_name_for_agent_id(None) is None
+
+
+def test_rank_requests_shows_requester_role_name():
+    obs = _obs()
+    obs.open_requests = [OpenRequest(
+        request_id=7, from_agent_id=15, kind="money", amount_cents=500,
+        claimed_severity=3, reason="Need help.", day_posted=1)]
+    result = execute_lookup(FakeWorld(), MemoryStore(), obs, "rank_requests")
+    assert result.ok
+    request = result.data["requests"][0]
+    assert request["from_agent_id"] == 15
+    assert request["from_agent"] == "factory_worker_3"
+    # The name matches a valid recipient exactly (give target spelling).
+    valid = [r["key"] for r in e.ROLES if r["key"] != obs.role_key]
+    assert request["from_agent"] in valid
+    ok, _ = validate_action(
+        obs, {"type": "give", "target": request["from_agent"],
+              "amount_cents": 500}, recipient_names=valid)
+    assert ok
+    # A dead/unknown requester is handled without a crash: the roster
+    # name still shows for id 15, an unknown id shows None.
+    obs.open_requests = [OpenRequest(
+        request_id=8, from_agent_id=999, kind="money", amount_cents=500,
+        claimed_severity=3, reason="Need help.", day_posted=1)]
+    result = execute_lookup(FakeWorld(), MemoryStore(), obs, "rank_requests")
+    assert result.ok
+    assert result.data["requests"][0]["from_agent"] is None
 
 
 def test_lookup_reputation_works_in_the_fake_world():

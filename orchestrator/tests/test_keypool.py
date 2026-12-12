@@ -427,8 +427,12 @@ def test_prompt_separates_lookups_from_final_action():
     assert "FINAL ACTION" in prompt
     assert "are NOT look-ups" in prompt
     # Nothing cut that matters: persona, world state, history all present.
+    # The observation JSON now also carries each open request's
+    # from_agent role name, so it is the enriched dump, not the raw one.
     assert get_persona("nurse")["summary"] in prompt
-    assert obs.model_dump_json() in prompt
+    assert '"role_key": "nurse"' in prompt
+    assert '"cash_cents": 5000' in prompt
+    assert '"from_agent": "student"' in prompt
     assert "runway computed" in prompt
     # buy appears only in the final-action section, not the look-up list.
     lookup_section = prompt.split("LOOK-UP tools")[1].split("FINAL ACTION")[0]
@@ -602,6 +606,44 @@ def test_prompt_lists_valid_give_recipient_names_without_self():
     listed = line.split(": ", 1)[1].rstrip(".").split(", ")
     assert "student" not in listed and "nurse" in listed
     assert len(listed) == len(e.ROLES) - 1
+
+
+def test_prompt_shows_open_requester_role_name():
+    """open_requests show the requester as a numeric from_agent_id, but
+    give needs a role name. The prompt must also show from_agent with
+    the exact valid-recipient spelling (id 15 = factory_worker_3), in
+    the same order, with no request suggested or favoured. A dead
+    requester (not in the recipient list) still renders, no crash."""
+    from agents.fake_world import FakeWorld
+    from contracts.schemas import OpenRequest
+
+    world = FakeWorld()
+    obs = world.observation("nurse")
+    obs.open_requests = [OpenRequest(
+        request_id=7, from_agent_id=15, kind="money", amount_cents=500,
+        claimed_severity=3, reason="Need help.", day_posted=1)]
+    others = [k for k in world.alive_keys() if k != "nurse"]
+    prompt = _prompt_for(obs, recipient_names=others)
+    assert '"from_agent_id": 15' in prompt
+    assert '"from_agent": "factory_worker_3"' in prompt
+    line = next(l for l in prompt.splitlines()
+                if l.startswith("Valid recipient names for give"))
+    listed = line.split(": ", 1)[1].rstrip(".").split(", ")
+    assert "factory_worker_3" in listed  # exact match, give-ready
+    # Dead requester: name still shows from the roster, the recipient
+    # list no longer contains it, and nothing crashes.
+    prompt = _prompt_for(
+        obs, recipient_names=[k for k in others if k != "factory_worker_3"])
+    assert '"from_agent": "factory_worker_3"' in prompt
+    line = next(l for l in prompt.splitlines()
+                if l.startswith("Valid recipient names for give"))
+    assert "factory_worker_3" not in line.split(": ", 1)[1].split(", ")
+    # Unknown id: renders as null, no crash.
+    obs.open_requests = [OpenRequest(
+        request_id=8, from_agent_id=999, kind="money", amount_cents=500,
+        claimed_severity=3, reason="Need help.", day_posted=1)]
+    prompt = _prompt_for(obs, recipient_names=others)
+    assert '"from_agent": null' in prompt
 
 
 def test_prompt_states_giving_limit_as_plain_fact():
