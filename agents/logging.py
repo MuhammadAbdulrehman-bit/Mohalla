@@ -14,6 +14,7 @@ Rules:
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,19 @@ DEFAULT_LOG_PATH = Path("logs") / "agent_calls.jsonl"
 
 
 class CallLogger:
-    """Append-only JSONL logger for agent calls."""
+    """Append-only JSONL logger for agent calls.
+
+    Thread-safe: agents run in parallel and share one logger, so every
+    line is built as one whole string first and written in a single
+    write() under a lock. Without this, two threads' writes interleave
+    and the file gets broken lines (seen in tests as a line ending
+    "ll}"). All entry points (log/llm_call/tool_call/action) funnel
+    through log(), so the lock there covers every write.
+    """
 
     def __init__(self, path: str | Path = DEFAULT_LOG_PATH):
         self.path = Path(path)
+        self._lock = threading.Lock()
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -33,9 +43,11 @@ class CallLogger:
 
     def log(self, entry: dict[str, Any]) -> None:
         record = {"timestamp": time.time(), **entry}
+        line = json.dumps(record, default=str) + "\n"
         try:
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, default=str) + "\n")
+            with self._lock:
+                with open(self.path, "a", encoding="utf-8") as f:
+                    f.write(line)
         except OSError:
             pass  # logging must never break a run
 

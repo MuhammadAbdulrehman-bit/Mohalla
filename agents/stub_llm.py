@@ -33,7 +33,8 @@ class StubLLM:
         self.calls_by_agent: dict[str, int] = {}
 
     def decide(self, obs: Observation, persona: dict, tool_history: list[dict],
-               error: str | None = None, market_prices: list | None = None) -> dict:
+               error: str | None = None, market_prices: list | None = None,
+               recipient_names: list | None = None) -> dict:
         self.calls += 1
         self.calls_by_agent[obs.role_key] = self.calls_by_agent.get(obs.role_key, 0) + 1
         key = obs.role_key

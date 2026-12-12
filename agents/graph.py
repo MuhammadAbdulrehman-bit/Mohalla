@@ -115,9 +115,14 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         # LLMs with the original signature are called as before.
         decide_kwargs = {"error": state.get("validation_error")}
         params = inspect.signature(llm.decide).parameters
-        if "market_prices" in params or any(
-                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        accepts_kwargs = any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if "market_prices" in params or accepts_kwargs:
             decide_kwargs["market_prices"] = adapter.market_prices()
+        if "recipient_names" in params or accepts_kwargs:
+            # Exact valid give "target" names: every other living agent.
+            decide_kwargs["recipient_names"] = [
+                key for key in adapter.alive_keys() if key != obs.role_key]
         decision = llm.decide(obs, state["persona"],
                               state.get("tool_history", []), **decide_kwargs)
         seconds = time.monotonic() - started

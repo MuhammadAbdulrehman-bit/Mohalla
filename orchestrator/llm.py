@@ -618,7 +618,8 @@ class GroqLLM:
         self.logger = logger
 
     def _prompt(self, obs, persona: dict, tool_history: list, error: str | None,
-                market_prices: list | None = None) -> str:
+                market_prices: list | None = None,
+                recipient_names: list | None = None) -> str:
         from agents.personas import persona_prompt
         from agents.tool_lists import (CORE_TOOLS, LOOKUP_TOOLS,
                                        TOOL_DESCRIPTIONS, tools_for_observation)
@@ -694,6 +695,24 @@ class GroqLLM:
             "thing that changes the world. The five actions:")
         for tool in CORE_TOOLS:
             lines.append(f"  {tool}: {TOOL_DESCRIPTIONS[tool]}")
+        # Valid give recipients, exact role keys (week1_fixed: 7 gives
+        # failed unknown_agent on invented names like "neighbor" /
+        # "landlord_19", because the prompt never said what a valid
+        # "target" looks like). Neutral listing only — no suggestion
+        # to give, nobody singled out. The graph passes the other
+        # living agents; the fallback is every role except self.
+        if recipient_names is None:
+            from world.config import economy as _economy
+            recipient_names = [r["key"] for r in _economy.ROLES
+                               if r["key"] != obs.role_key]
+        else:
+            recipient_names = [n for n in recipient_names
+                               if n != obs.role_key]
+        if recipient_names:
+            lines.append(
+                "Valid recipient names for give \"target\" (exact spelling, "
+                "any other name is not an agent): "
+                + ", ".join(recipient_names) + ".")
         # Format of all five actions, shown equally with placeholder
         # values — no single worked example favouring one action.
         lines.append(
@@ -716,7 +735,8 @@ class GroqLLM:
         return "\n".join(lines)
 
     def decide(self, obs, persona: dict, tool_history: list, error: str | None = None,
-               market_prices: list | None = None) -> dict:
+               market_prices: list | None = None,
+               recipient_names: list | None = None) -> dict:
         if not self.pool:
             raise NoKeysConfigured(
                 "No Groq keys configured. Copy .env.example to .env and set "
@@ -724,7 +744,8 @@ class GroqLLM:
                 "GROQ_ACCOUNT_4_KEYS), or the legacy GROQ_API_KEY_1..4."
             )
         prompt = self._prompt(obs, persona, tool_history, error,
-                              market_prices=market_prices)
+                              market_prices=market_prices,
+                              recipient_names=recipient_names)
         # Pacing estimate: ~1 token per 4 prompt characters + reply budget.
         # The pool reserves this before sending and swaps in the real count
         # afterwards, so parallel agents cannot overshoot the account cap.

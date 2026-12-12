@@ -212,3 +212,21 @@ def test_own_shop_buy_inside_lookups_is_rejected_then_retried(tmp_path):
     assert llm.calls == 2
     assert state["validation_retries"] == 1
     assert state["final_action"]["type"] == "skip"
+
+
+def test_graph_threads_valid_recipient_names_to_llm(tmp_path):
+    """The prompt's give recipient list comes from the adapter's living
+    agents (minus self), so it stays correct if agents die."""
+    seen = {}
+
+    class CapturingLLM:
+        def decide(self, obs, persona, tool_history, error=None,
+                   market_prices=None, recipient_names=None):
+            seen["recipient_names"] = recipient_names
+            return {"action": {"type": "skip"}}
+
+    world = FakeWorld()
+    _run("nurse", CapturingLLM(), world=world,
+         logger=CallLogger(tmp_path / "calls.jsonl"))
+    assert seen["recipient_names"] == [
+        k for k in world.alive_keys() if k != "nurse"]

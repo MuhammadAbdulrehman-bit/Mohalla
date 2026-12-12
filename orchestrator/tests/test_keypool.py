@@ -484,12 +484,13 @@ def test_build_adapter_loads_dotenv_with_agent_keys(tmp_path, monkeypatch):
 
 # ---------- week1 fixes: prompt explains food, prices, all tools/actions ----------
 
-def _prompt_for(obs, market_prices=None):
+def _prompt_for(obs, market_prices=None, recipient_names=None):
     from agents.personas import get_persona
     from orchestrator.llm import GroqLLM
 
     return GroqLLM(_MockPool())._prompt(
-        obs, get_persona(obs.role_key), [], None, market_prices=market_prices)
+        obs, get_persona(obs.role_key), [], None,
+        market_prices=market_prices, recipient_names=recipient_names)
 
 
 def test_prompt_explains_how_food_works():
@@ -563,3 +564,41 @@ def test_prompt_describes_exactly_the_tools_offered_today():
         assert f"{tool}: {TOOL_DESCRIPTIONS[tool]}" not in prompt, tool
     for tool in ["buy", "eat", "give", "post_request", "skip"]:
         assert f"{tool}: {TOOL_DESCRIPTIONS[tool]}" in prompt, tool
+
+
+def test_prompt_lists_valid_give_recipient_names_without_self():
+    """week1_fixed: 7 gives failed unknown_agent on invented names
+    (neighbor, citizen, agent5, landlord_19). The prompt must list the
+    exact valid "target" role keys, neutrally, excluding the agent."""
+    from agents.fake_world import FakeWorld
+    from agents.tools import validate_action
+    from world.config import economy as e
+
+    world = FakeWorld()
+    obs = world.observation("nurse")
+    others = [k for k in world.alive_keys() if k != "nurse"]
+    prompt = _prompt_for(obs, recipient_names=others)
+    line = next(l for l in prompt.splitlines()
+                if l.startswith("Valid recipient names for give"))
+    listed = line.split(": ", 1)[1].rstrip(".").split(", ")
+    assert listed == others  # every other living agent, exact spelling
+    assert "nurse" not in listed
+    assert len(listed) == len(e.ROLES) - 1
+    # The format shown matches what validator/engine expect: "target".
+    assert '{"action": {"type": "give", "target": "<role key>", ' \
+           '"amount_cents": <whole cents>}}' in prompt
+    # A give to a listed name passes the validator (money and goods).
+    ok, _ = validate_action(obs, {"type": "give", "target": listed[0],
+                                  "amount_cents": 100})
+    assert ok
+    obs.inventory = {"food_grocery": 1}
+    ok, _ = validate_action(obs, {"type": "give", "target": listed[0],
+                                  "item": "food_grocery", "quantity": 1})
+    assert ok
+    # Fallback (no names passed): still lists all roles except self.
+    prompt = _prompt_for(world.observation("student"))
+    line = next(l for l in prompt.splitlines()
+                if l.startswith("Valid recipient names for give"))
+    listed = line.split(": ", 1)[1].rstrip(".").split(", ")
+    assert "student" not in listed and "nurse" in listed
+    assert len(listed) == len(e.ROLES) - 1
