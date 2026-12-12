@@ -76,10 +76,85 @@ def create_app(world):
 
     @app.post("/tick", response_model=TownSnapshot)
     def tick():
-        """Forward the town by one tick = one day, then return the new state."""
+        """Forward one day with scripted autopilot agents (no LLM/keys)."""
         with world.lock:
             run_autopilot(world, 1)
             return town_snapshot(world)
+
+    # LLM tick state persists across clicks: agent memory, call log,
+    # and the Groq key pool (daily budgets/pacing keep counting).
+    _llm = {"memory": None, "logger": None, "pool": None}
+    import threading as _threading
+    _llm_lock = _threading.Lock()
+
+    @app.post("/tick/llm")
+    def tick_llm(mode: str = Query("groq")):
+        """Forward one day with LLM agents deciding.
+
+        mode=groq: GroqLLM via the key pool, keys from .env
+        (AGENT_1..AGENT_20) on the server machine only.
+        mode=stub: StubLLM, no keys, for wiring checks.
+        A Groq day takes a while (20 agents, pacing) — the frontend
+        waits; a second click while one runs gets 409.
+        """
+        if mode not in ("groq", "stub"):
+            raise HTTPException(status_code=400,
+                                detail="mode must be groq or stub")
+        if not _llm_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409,
+                                detail="an LLM day is already running")
+        try:
+            from agents.adapter import RealWorldAdapter
+            from agents.logging import CallLogger
+            from agents.memory import MemoryStore
+            from orchestrator.world_graph import run_days
+
+            if _llm["memory"] is None:
+                _llm["memory"] = MemoryStore()
+                _llm["logger"] = CallLogger("logs/agent_calls.jsonl")
+            if mode == "stub":
+                from agents.stub_llm import StubLLM
+                llm = StubLLM()
+                usage = None
+            else:
+                from dotenv import find_dotenv, load_dotenv
+                env_file = find_dotenv(usecwd=True)
+                if env_file:
+                    load_dotenv(env_file)
+                from orchestrator.llm import GroqLLM, KeyPool
+                if _llm["pool"] is None:
+                    _llm["pool"] = KeyPool.from_env()
+                if not _llm["pool"]:
+                    _llm["pool"] = None
+                    raise HTTPException(
+                        status_code=400,
+                        detail="No Groq keys found. Put AGENT_1..AGENT_20 "
+                               "in .env in the repo root (see .env.example), "
+                               "then restart the API and try again.")
+                llm = GroqLLM(_llm["pool"], logger=_llm["logger"])
+                usage = None
+            try:
+                summaries = run_days(RealWorldAdapter(world), llm, 1,
+                                     memory=_llm["memory"],
+                                     logger=_llm["logger"])
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"LLM day failed: {type(exc).__name__}: {exc}")
+            if mode == "groq":
+                stats = _llm["pool"].stats()
+                usage = {"total_tokens": stats["total_tokens"],
+                         "rate_limit_hits": stats["rate_limit_hits"]}
+            with world.lock:
+                return {"state": town_snapshot(world),
+                        "summary": {"day": summaries[0]["day"],
+                                    "alive": summaries[0]["alive"],
+                                    "money_ok": summaries[0]["money_ok"],
+                                    "failed": sum(1 for r in summaries[0]["results"]
+                                                  if not r["ok"])},
+                        "usage": usage}
+        finally:
+            _llm_lock.release()
 
     @app.get("/properties")
     def properties():

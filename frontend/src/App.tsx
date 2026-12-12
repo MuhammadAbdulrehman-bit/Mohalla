@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   API_BASE, dollars, fetchHistory, fetchTown, fetchViews, injectDisaster,
-  tickDay, type DisasterType, type TownData, type TownViews,
+  tickDay, type AgentMode, type DisasterType, type TownData, type TownViews,
 } from "./api";
 import { Town, groupOf, type Pick } from "./town";
 import type { AgentSnapshot } from "./types";
@@ -43,6 +43,7 @@ export default function App() {
   const [target, setTarget] = useState<string>("");   // "" = random eligible
   const [injecting, setInjecting] = useState<DisasterType | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [agentMode, setAgentMode] = useState<AgentMode>("autopilot");
   const [views, setViews] = useState<TownViews | null>(null);
   const [showViews, setShowViews] = useState(false);
   const [history, setHistory] = useState<{ day: number; kind: string; text: string }[]>([]);
@@ -70,16 +71,17 @@ export default function App() {
   const nextDay = useCallback(async () => {
     setTicking(true);
     try {
-      const town = await tickDay();
+      const { town, note } = await tickDay(agentMode);
       setData(town);
       setError(null);
+      if (note) setBanner(note);
       townRef.current?.setAgents(town.state.agents);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setTicking(false);
     }
-  }, []);
+  }, [agentMode]);
 
   useEffect(() => {
     if (!playing) return;
@@ -146,13 +148,16 @@ export default function App() {
           </div>
         )}
         <div className="sp" />
-        <button onClick={() => setPlaying((p) => !p)} disabled={!data}
-          title="Auto-forward one day every 2 seconds">
+        <button onClick={() => setPlaying((p) => !p)}
+          disabled={!data || agentMode === "groq"}
+          title={agentMode === "groq"
+            ? "Play is off for Groq days (they take a while); use Next day"
+            : "Auto-forward one day every 2 seconds"}>
           {playing ? "⏸ Pause" : "▶ Play"}
         </button>
         <button className="primary" onClick={() => void nextDay()} disabled={ticking || !data}
           title="Forward the town by one tick = one day">
-          {ticking ? "Ticking…" : "Next day ▸"}
+          {ticking ? (agentMode === "groq" ? "Agents thinking…" : "Ticking…") : "Next day ▸"}
         </button>
       </div>
 
@@ -161,6 +166,21 @@ export default function App() {
           <h3>Town controls</h3>
           <p>One click on <b>Next day</b> is one tick = one day. Wages and
           rent settle every 7 days.</p>
+          <label className="target">
+            Who decides each day?
+            <select value={agentMode}
+              onChange={(e) => { setAgentMode(e.target.value as AgentMode); setPlaying(false); }}>
+              <option value="autopilot">Autopilot (scripted, no keys)</option>
+              <option value="groq">Groq LLM agents (keys in .env)</option>
+              <option value="stub">Stub LLM (no keys, wiring check)</option>
+            </select>
+          </label>
+          {agentMode === "groq" && (
+            <p>Keys are read by the API from <code>.env</code> in the repo
+            root (<code>AGENT_1</code>…<code>AGENT_20</code>). A Groq day
+            takes a while — 20 agents with pacing — so Play is off in
+            this mode; click Next day per day.</p>
+          )}
           <div className="row">
             <button onClick={() => setShowStats((s) => !s)} aria-pressed={showStats}>
               {showStats ? "Hide" : "Show"} agent stats

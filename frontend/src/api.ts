@@ -29,11 +29,30 @@ export async function fetchTown(): Promise<TownData> {
 }
 
 /** Forward the town by one tick = one day (POST /tick), then re-read all. */
-export async function tickDay(): Promise<TownData> {
-  const res = await fetch(`${API_BASE}/tick`, { method: "POST" });
-  if (!res.ok) throw new Error(`/tick -> HTTP ${res.status}`);
-  await res.json();
-  return fetchTown();
+export type AgentMode = "autopilot" | "groq" | "stub";
+
+/** Forward one day. autopilot = scripted, no keys. groq = real LLM
+ * agents (keys in .env on the API machine, never in the browser).
+ * stub = fake LLM for wiring checks. */
+export async function tickDay(
+  mode: AgentMode = "autopilot",
+): Promise<{ town: TownData; note: string | null }> {
+  if (mode === "autopilot") {
+    const res = await fetch(`${API_BASE}/tick`, { method: "POST" });
+    if (!res.ok) throw new Error(`/tick -> HTTP ${res.status}`);
+    await res.json();
+    return { town: await fetchTown(), note: null };
+  }
+  const res = await fetch(`${API_BASE}/tick/llm?mode=${mode}`, { method: "POST" });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail ?? `/tick/llm -> HTTP ${res.status}`);
+  const u = body.usage;
+  return {
+    town: await fetchTown(),
+    note: u
+      ? `LLM day done: ${u.total_tokens} tokens total, ${u.rate_limit_hits} rate-limit hits.`
+      : "Stub LLM day done.",
+  };
 }
 
 export type DisasterType = "earthquake" | "outbreak" | "unemployment" | "price_shock";
