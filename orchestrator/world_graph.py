@@ -57,6 +57,23 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
 
     def engine_resolve(state: WorldDayState) -> dict:
         actions = [state["actions"][key] for key in sorted(state.get("actions", {}))]
+        # max_give for give lines must be the limit that applied that
+        # morning, from pre-action state: capture it now, before
+        # finish_day moves any money (afterwards the giver's cash, and
+        # so the limit, has already changed). Logging only; a failed
+        # read logs None and never breaks the run.
+        max_give_by_agent: dict = {}
+        if logger is not None:
+            from agents.tools import max_give_cents
+            for action in actions:
+                if action.get("type") != "give":
+                    continue
+                try:
+                    morning_obs = adapter.observation(action.get("agent"))
+                    max_give_by_agent[action.get("agent")] = max_give_cents(
+                        morning_obs, adapter.market_prices())
+                except Exception:
+                    max_give_by_agent[action.get("agent")] = None
         summary = adapter.finish_day(actions)
         # Bug 3 fix: log each action ONCE, here, after the engine ran it,
         # joining the engine result (ok / error_code / message) with the
@@ -98,7 +115,9 @@ def build_world_graph(adapter, llm, memory=None, logger=None):
                               decision_source=source_by_agent.get(
                                   result.get("agent"), {}).get("source"),
                               decision_source_reason=source_by_agent.get(
-                                  result.get("agent"), {}).get("source_reason"))
+                                  result.get("agent"), {}).get("source_reason"),
+                              max_give_cents=max_give_by_agent.get(
+                                  result.get("agent")))
         return {
             "order": summary.get("order", []),
             "results": summary.get("results", []),
