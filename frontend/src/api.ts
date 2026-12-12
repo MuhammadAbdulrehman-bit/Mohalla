@@ -36,5 +36,22 @@ export async function tickDay(): Promise<TownData> {
   return fetchTown();
 }
 
+export type DisasterType = "earthquake" | "outbreak" | "unemployment";
+
+/** Inject a user-triggered disaster (POST /inject), then re-read all. */
+export async function injectDisaster(
+  type: DisasterType,
+  target: string | null,
+): Promise<{ summary: string; town: TownData }> {
+  const res = await fetch(`${API_BASE}/inject`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type, target }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail ?? `/inject -> HTTP ${res.status}`);
+  return { summary: body.event.summary as string, town: await fetchTown() };
+}
+
 export const dollars = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;

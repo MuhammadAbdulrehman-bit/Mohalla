@@ -6,6 +6,7 @@ import random
 from contracts.schemas import ErrorCode, failure
 from world.actions import buy, eat, give, post_request, skip
 from world.daily import start_of_day
+from world.events import advance_events
 from world.stubs import STUBBED, not_implemented
 
 def apply_action(world, day, action):
@@ -113,6 +114,7 @@ def begin_day(world):
     """Morning: the engine does its automatic things. Agents decide AFTER this."""
     day = world.day + 1
     morning = start_of_day(world.ledger, world.state, day, world.props)
+    advance_events(world, day)   # illness progression/spread, job-return rolls
     _log_morning(world, day, morning.data)
     world.market.restock()
     expired = world.board.expire(day)

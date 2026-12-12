@@ -1,20 +1,28 @@
 """
-api/main.py - the dashboard API. Reads are read-only; the one write is
-POST /tick, which forwards the town by exactly one day (one tick) using
-the scripted autopilot agents (world/autopilot.py — no LLM, no Groq
-keys, same agents api.serve plays before serving).
+api/main.py - the dashboard API. Reads are read-only; the writes are
+POST /tick (forward exactly one day, scripted autopilot agents — no
+LLM, no Groq keys) and POST /inject (a user-triggered disaster:
+earthquake, outbreak, unemployment; see world/events.py).
+
+Run either way from the repo root:
+    python -m api.serve --days 0 --seed 1 --port 8000   (choose seed/days)
+    uvicorn api.main:app --reload --port 8000           (fresh town, seed 1;
+        --reload resets the town to day 0 on every code change)
 """
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from contracts.schemas import (
     AgentSnapshot, MetricsSnapshot, Observation, OpenRequest, TownSnapshot, WorldEvent,
 )
 from world.autopilot import run_autopilot
+from world.events import inject_event
 from world.observation import build_observation
 from world.snapshot import (
     agent_snapshot, events_for, metrics_snapshot, open_requests, town_snapshot,
 )
+from world.world import World
 
 DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -73,4 +81,25 @@ def create_app(world):
             run_autopilot(world, 1)
             return town_snapshot(world)
 
+    @app.post("/inject")
+    def inject(body: InjectRequest):
+        """Inject a user-triggered disaster; returns its summary + new state."""
+        with world.lock:
+            try:
+                summary = inject_event(world, body.type, target=body.target)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            return {"event": summary, "state": town_snapshot(world)}
+
     return app
+
+
+class InjectRequest(BaseModel):
+    type: str                      # earthquake | outbreak | unemployment
+    target: str | None = None      # role key, or null for a random eligible agent
+
+
+# Module-level app so `uvicorn api.main:app --reload` works from the repo
+# root. Fresh town at day 0, seed 1; api.serve remains the way to choose
+# the seed or pre-play days.
+app = create_app(World(seed=1))

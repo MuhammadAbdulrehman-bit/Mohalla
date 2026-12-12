@@ -208,6 +208,20 @@ ARREST_DAYS_REMOVED = 3                 # PLACEHOLDER: days an arrested agent is
 JOB_LOCKOUT_DAYS = 3
 JOB_RETURN_CHANCE_PER_DAY = 0.15        # average about 9 days without work
 
+# ---------- User-triggered disaster events (world/events.py) ----------
+# All PLACEHOLDER numbers, tuned later. The design doc fixes the shapes:
+# earthquake damages homes and destroys part of the food stock; outbreak
+# infects one patient zero and spreads; job removal locks a salaried
+# agent out (above). Medicine buying is not built yet, so illness runs
+# its recovery_days course (wellness/patience loss per day from
+# illnesses.json + PATIENCE_LOSS_SICK).
+EARTHQUAKE_CONDITION_DAMAGE_MIN = 5     # condition points lost per property
+EARTHQUAKE_CONDITION_DAMAGE_MAX = 25
+EARTHQUAKE_FOOD_PACK_LOSS_CHANCE = 0.5  # each carried food pack may be destroyed
+EARTHQUAKE_SHOP_STOCK_LOSS_FRACTION = 0.5
+EARTHQUAKE_PATIENCE_LOSS = 5
+OUTBREAK_ILLNESS_ID = "serious_flu"     # patient zero's illness (illnesses.json)
+
 # ---------- Endings ----------
 MIN_AGENTS_BEFORE_COLLAPSE = 5          # PLACEHOLDER: the run ends below this
 

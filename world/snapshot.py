@@ -36,7 +36,7 @@ def agent_snapshot(world, key):
         food_days_left=agent["food_days_left"],
         wellness=agent["wellness"],
         patience=agent["patience"],
-        is_ill=False,                      # illness is not built yet
+        is_ill=bool(agent.get("illness_id")),
         job_status=agent["job_status"],
         home_type=home["kind"] if home else "homeless",
         properties_owned=owned,

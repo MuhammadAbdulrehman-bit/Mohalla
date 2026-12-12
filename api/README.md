@@ -1,6 +1,6 @@
 # Mohalla Dashboard API (`api/`)
 
-FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`. Reads are read-only; the one write is `POST /tick`, which forwards the town by exactly one day (one tick) using the scripted autopilot agents — no LLM, no Groq keys.
+FastAPI server exposing the simulation state using the shared Pydantic models in `contracts/schemas.py`. Reads are read-only; the writes are `POST /tick` (forward exactly one day, scripted autopilot agents — no LLM, no Groq keys) and `POST /inject` (user-triggered disaster: earthquake, outbreak, unemployment — see `world/events.py`).
 
 ## Run locally
 
@@ -38,3 +38,7 @@ Or add to `frontend/package.json` scripts:
 ```json
 "gen:types": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/api/types.ts"
 ```
+
+## Running
+
+Either `python -m api.serve --days 0 --seed 1 --port 8000` (choose seed / pre-played days) or, from the repo root, `uvicorn api.main:app --reload --port 8000` (fresh town, seed 1, day 0; `--reload` resets the town on code changes).

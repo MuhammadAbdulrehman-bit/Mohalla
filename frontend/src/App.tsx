@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, dollars, fetchTown, tickDay, type TownData } from "./api";
+import {
+  API_BASE, dollars, fetchTown, injectDisaster, tickDay,
+  type DisasterType, type TownData,
+} from "./api";
 import { Town, groupOf, type Pick } from "./town";
 import type { AgentSnapshot } from "./types";
 
@@ -36,6 +39,9 @@ export default function App() {
   const [showLogs, setShowLogs] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [ticking, setTicking] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [target, setTarget] = useState<string>("");   // "" = random eligible
+  const [injecting, setInjecting] = useState<DisasterType | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -71,6 +77,22 @@ export default function App() {
     }
   }, []);
 
+  const disaster = useCallback(async (type: DisasterType) => {
+    setInjecting(type);
+    try {
+      const { summary, town } = await injectDisaster(
+        type, type === "earthquake" || !target ? null : target);
+      setData(town);
+      setError(null);
+      setBanner(summary);
+      townRef.current?.setAgents(town.state.agents);
+    } catch (e) {
+      setBanner(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInjecting(null);
+    }
+  }, [target]);
+
   useEffect(() => {
     townRef.current?.select(pick?.kind === "agent" ? pick.roleKey : null);
   }, [pick, data]);
@@ -86,31 +108,86 @@ export default function App() {
     <>
       <canvas id="cv" ref={canvasRef} />
       <div className="bar top">
-        <div className="chip"><b>Mohalla</b></div>
+        <div className="chip title"><b>Mohalla</b><span>20 agents, one town</span></div>
         <div className="chip">
           {data ? <>Day <b>{data.state.day}</b> · alive <b>{data.state.alive_count}</b>/20</> : "Loading…"}
         </div>
         {data && (
-          <div className="chip">
+          <div className="chip" title="Money conservation check, wealth inequality, total aid given">
             money {data.state.money.ok ? "✓" : "✗"} · gini {data.metrics.gini.toFixed(2)} ·
             aid given {dollars(data.metrics.aid_given_cents)}
           </div>
         )}
         <div className="sp" />
-        <button onClick={() => void nextDay()} disabled={ticking || !data}>
+        <button className="primary" onClick={() => void nextDay()} disabled={ticking || !data}
+          title="Forward the town by one tick = one day">
           {ticking ? "Ticking…" : "Next day ▸"}
         </button>
-        <button onClick={() => setShowStats((s) => !s)}>Agent stats</button>
-        <button onClick={() => void refresh()}>Refresh</button>
-        <button onClick={() => setShowLogs((s) => !s)}>
-          Logs{data ? ` (${data.events.length + data.requests.length})` : ""}
-        </button>
       </div>
+
+      <div id="controls">
+        <section>
+          <h3>Town controls</h3>
+          <p>One click on <b>Next day</b> is one tick = one day. Wages and
+          rent settle every 7 days.</p>
+          <div className="row">
+            <button onClick={() => setShowStats((s) => !s)} aria-pressed={showStats}>
+              {showStats ? "Hide" : "Show"} agent stats
+            </button>
+            <button onClick={() => setShowLogs((s) => !s)} aria-pressed={showLogs}>
+              {showLogs ? "Hide" : "Show"} requests &amp; events
+              {data ? ` (${data.requests.length + data.events.length})` : ""}
+            </button>
+            <button onClick={() => void refresh()}>Refresh</button>
+          </div>
+        </section>
+        <section>
+          <h3>Disasters — you trigger them</h3>
+          <p>These change the real simulation, not just the picture.
+          Agents see the news next day and react.</p>
+          <label className="target">
+            Target for outbreak / job loss
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Random eligible agent</option>
+              {(data?.state.agents ?? []).map((a) => (
+                <option key={a.role_key} value={a.role_key}>
+                  {a.role_key}{a.is_ill ? " (ill)" : ""}{a.job_status === "locked_out" ? " (no job)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("earthquake")}>
+            {injecting === "earthquake" ? "Shaking…" : "🌍 Earthquake"}
+            <small>Damages every home, destroys food packs, halves shop stock</small>
+          </button>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("outbreak")}>
+            {injecting === "outbreak" ? "Infecting…" : "🤒 Outbreak"}
+            <small>One patient zero gets flu; it spreads each morning</small>
+          </button>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("unemployment")}>
+            {injecting === "unemployment" ? "Firing…" : "💼 Unemployment"}
+            <small>A salaried agent loses their job and wages</small>
+          </button>
+        </section>
+        <section className="hint">
+          Drag to orbit · scroll to zoom · click an agent or shop for details.
+        </section>
+      </div>
+
+      {banner && (
+        <div className="chip banner" role="status">
+          {banner}
+          <button className="x" aria-label="Dismiss" onClick={() => setBanner(null)}>×</button>
+        </div>
+      )}
 
       {error && (
         <div className="chip error">
           Cannot reach the FastAPI API at {API_BASE} ({error}). Start it from the repo root:
-          <code> python -m api.serve --days 7 --seed 1 --port 8000</code> — retrying every 3s.
+          <code> uvicorn api.main:app --reload --port 8000</code> (or <code>python -m api.serve --days 0 --seed 1 --port 8000</code>) — retrying every 3s.
         </div>
       )}
       {data?.state.ending_label && <div className="chip end">{data.state.ending_label}</div>}

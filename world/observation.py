@@ -68,7 +68,8 @@ def visible_requests(world):
 
 
 PRIVATE_KINDS = {"aid", "request", "hungry", "rent_paid", "rent_overdue",
-                 "evicted", "homeless", "action_failed"}
+                 "evicted", "homeless", "action_failed",
+                 "disaster", "illness", "job"}
 
 
 def _recent_events(world):
@@ -120,7 +121,7 @@ def build_observation(world, key):
         wellness=agent["wellness"],
         patience=agent["patience"],
         money_days_left=money_days_left(world, key, home),
-        is_ill=False,                      # illness arrives in E16
+        is_ill=bool(agent.get("illness_id")),
         job_status=agent["job_status"],
         home=home,
         next_payday_day=next_payday(world.day),
