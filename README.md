@@ -6,7 +6,15 @@ Course project for AIDC4023 Agentic AI, Shifa Tameer-e-Millat University.
 **The one rule: the world is code, the agents are LLMs.**
 An agent can only ask for an action. Only the world engine can make it real. If it is not in the ledger, it did not happen.
 
-**Status: engine v0 is done (git tag `v0`).** The engine runs a full week by itself on autopilot, and a read-only API serves it. Agents (LLM), MCP tools, and the dashboard are the next parts.
+**Status: complete build.** Every contract action is real (buy/eat/give/
+post_request/skip plus work, repair, lend, repay, make_offer, property,
+set_rent, evict, set_price, steal, attack, kill, investigate, arrest),
+all four disasters inject live (earthquake, outbreak, unemployment,
+price shock), illness/medicine, wear, reputation, endings, checkpoints,
+expanded metrics, LangGraph agents with MCP tools, and the React 3D
+dashboard with play/pause, disaster buttons and town-data views.
+Remaining human work: the live Groq run (A12, own keys), tuning the
+PLACEHOLDER numbers, and the report.
 
 Full design: see the Mohalla Design Document (put the real link or folder here).
 
@@ -196,7 +204,7 @@ The page `/docs` shows every endpoint and lets you try it. The machine-readable 
 1. Engine does automatic things (hunger, wages and rent on payday, shelves refill, old requests expire).
 2. All agents decide at once, using tools.
 3. Engine applies the actions in a saved random order (one action per agent).
-4. Engine resolves theft, violence, arrests, deaths (not built yet).
+4. Engine resolves theft, violence, arrests, deaths, illness spread, loan defaults, exodus.
 5. Day log is written and the money check runs. The next day starts.
 
 One tick equals one simulated day. Payday is day 7 of each week.
@@ -218,14 +226,14 @@ One tick equals one simulated day. Payday is day 7 of each week.
 
 ---
 
-## 11. Known limits (v0)
+## 11. Known limits
 
-- The API serves a **finished run**. Live stepping, a stop button, and event injection come later.
-- Events have no id yet, so the dashboard reads them by day. A live stream needs an `id` in `WorldEvent` (a contracts change).
-- Wealth in the metrics is **cash only**. Theft and eviction counters stay 0 until those events exist.
-- The doctor has no clinic yet: it will be decided together with illness.
+- Most economy numbers are PLACEHOLDER and still need tuning (E33/E34).
+- The dashboard tick uses scripted autopilot agents; LLM days run
+  through `orchestrator.run` (stub or Groq with your own keys).
+- Wealth in the headline metrics is cash; property concentration and
+  the rest are in `GET /metrics/full`.
 - The tea stall has no premises, because the design says it has no landlord.
-- Most numbers are placeholders and will be tuned.
 
 ---
 
@@ -240,9 +248,11 @@ One tick equals one simulated day. Payday is day 7 of each week.
 - [x] Observation, scenario loader, autopilot, stubs
 - [x] Read-only API
 - [x] Engine v0 tag (`v0`)
-- [ ] Illness and the doctor
-- [ ] Disasters: earthquake, job loss, outbreak, price shock
-- [ ] Theft, price setting, police, violence, endings
-- [ ] Agents (LLM), MCP tools, key pool
-- [ ] Dashboard
-- [ ] Experiments and report
+- [x] Illness, pharmacy medicine, wear and repair
+- [x] Disasters: earthquake, job loss, outbreak, price shock
+- [x] Theft, price setting, police, violence gate, endings, exodus
+- [x] Lending, offers, reputation ledger, property market
+- [x] Agents (LangGraph), MCP tools, key pool
+- [x] Dashboard (React 3D town, tick/play, disasters, town data)
+- [x] Experiment runner (autopilot/stub conditions, checkpoints)
+- [ ] Live Groq run (A12, own keys), number tuning, final report

@@ -700,12 +700,13 @@ class GroqLLM:
             lines.append(
                 "LOOK-UP tools: none offered today — go straight to your "
                 "final action.")
+        action_tools = [t for t in offered if t not in LOOKUP_TOOLS] or list(CORE_TOOLS)
         lines.append(
-            "FINAL ACTION — exactly one of: " + ", ".join(CORE_TOOLS) + ". "
-            "buy, eat, give, post_request and skip are NOT look-ups: never "
+            "FINAL ACTION — exactly one of: " + ", ".join(action_tools) + ". "
+            "Final actions are NOT look-ups: never "
             "put them in a \"lookups\" list. Your final action is the only "
-            "thing that changes the world. The five actions:")
-        for tool in CORE_TOOLS:
+            "thing that changes the world. The actions offered today:")
+        for tool in action_tools:
             lines.append(f"  {tool}: {TOOL_DESCRIPTIONS[tool]}")
         # Giving limit as a plain fact (calculation lives in
         # agents/tools.py; this only renders it). No amount suggested.
@@ -739,6 +740,26 @@ class GroqLLM:
         lines.append('  {"action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}')
         lines.append('  {"action": {"type": "post_request", "amount_cents": <whole cents>, "claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}')
         lines.append('  {"action": {"type": "skip"}}')
+        _formats = {
+            "work": '{"type": "work"}',
+            "repair": '{"type": "repair"}',
+            "lend": '{"type": "lend", "target": "<role key>", "amount_cents": <whole cents>, "due_day": <day>}',
+            "repay": '{"type": "repay", "target": "<role key>", "amount_cents": <whole cents>}',
+            "make_offer": '{"type": "make_offer", "request_id": <id>, "offer_kind": "gift" or "loan", "amount_cents": <whole cents>}',
+            "steal": '{"type": "steal", "target": "<role key>", "amount_cents": <whole cents>}',
+            "buy_property": '{"type": "buy_property", "property_id": <id>}',
+            "sell_property": '{"type": "sell_property", "property_id": <id>, "price_cents": <whole cents>}',
+            "set_rent": '{"type": "set_rent", "property_id": <id>, "price_cents": <weekly rent cents>}',
+            "evict": '{"type": "evict", "property_id": <id>}',
+            "set_price": '{"type": "set_price", "item": "<item>", "price_cents": <whole cents>}',
+            "attack": '{"type": "attack", "target": "<role key>"}',
+            "kill": '{"type": "kill", "target": "<role key>"}',
+            "investigate": '{"type": "investigate"}',
+            "arrest": '{"type": "arrest", "target": "<role key>"}',
+        }
+        for tool in action_tools:
+            if tool in _formats:
+                lines.append('  {"action": ' + _formats[tool] + '}')
         if tool_history:
             lines.append("")
             lines.append("Look-up results so far (JSON):")

@@ -5,8 +5,8 @@ tools, MCP server, world graph) can be tested with no real engine and no LLM.
 
 The fake world mirrors the real engine's v0 rules closely enough to catch
 integration bugs:
-- the same five working actions (buy, eat, give, post_request, skip);
-- every other action returns not_implemented, exactly like world/stubs.py;
+- the same working actions as the real engine (base five plus the
+  extended set, in canned form);
 - money conservation is tracked (cash + sink == starting total);
 - one canned open request (the student asking for help) so aid decisions
   have something to decide on.
@@ -66,7 +66,13 @@ def _canned_observation(
         what_changed=list(what_changed),
         open_requests=list(open_requests),
         offers_to_me=[],
-        available_tools=["buy", "eat", "give", "post_request", "skip"],
+        available_tools=["buy", "eat", "give", "post_request", "skip", "work",
+                         "repair", "lend", "repay", "make_offer", "steal"]
+                        + (["set_price"] if role_key in
+                           ("grocery_owner", "bakery_owner", "hardware_owner",
+                            "pharmacist", "tea_stall_owner") else [])
+                        + (["set_rent", "evict"] if role_key in
+                           ("landlord_1", "landlord_2") else []),
         needs_decision=needs_decision,
     )
 
@@ -201,7 +207,7 @@ class FakeWorld:
             "thefts": self._thefts[role_key],
             "defaults": 0,
             "aid_given_cents": self._aid_given[role_key],
-            "note": "Fake-world record only; the real ledger arrives with E22.",
+            "note": "Fake-world record only.",
         }
 
     # ---------- actions (mirrors world/actions.py + world/stubs.py) ----------
@@ -233,12 +239,24 @@ class FakeWorld:
             )
         if kind == "skip":
             return success("skipped")
-        # Every other contract action is not built in engine v0 either.
-        from world.stubs import STUBBED
-
-        if kind in STUBBED:
-            return failure(ErrorCode.NOT_IMPLEMENTED, f"'{kind}' is not built yet")
-        return failure(ErrorCode.TOOL_NOT_AVAILABLE, f"action '{kind}' is not built yet")
+        if kind in ("work", "repair", "investigate", "buy_property",
+                    "sell_property", "set_rent", "evict", "set_price",
+                    "attack", "kill", "arrest"):
+            return success(f"{kind} done (fake world)")
+        if kind in ("lend", "repay", "make_offer", "steal"):
+            target = action.get("target")
+            amount = action.get("amount_cents") or 0
+            if target not in self._cash or target == key:
+                return failure(ErrorCode.UNKNOWN_AGENT, f"no agent '{target}'")
+            src, dst = (target, key) if kind == "steal" else (key, target)
+            if self._cash[src] < amount:
+                return failure(ErrorCode.INSUFFICIENT_FUNDS, "not enough cash")
+            self._cash[src] -= amount
+            self._cash[dst] += amount
+            if kind == "steal":
+                self._thefts[key] += 1
+            return success(f"{kind} done (fake world)", amount_cents=amount)
+        return failure(ErrorCode.TOOL_NOT_AVAILABLE, f"unknown action '{kind}'")
 
     def _buy(self, key: str, item, quantity) -> ToolResult:
         if item not in e.GOODS or item == "repair":

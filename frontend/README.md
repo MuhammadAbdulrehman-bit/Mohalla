@@ -3,14 +3,14 @@
 React + TypeScript + Vite + Three.js. The 3D town design is ported from
 `Mohalla_3D_Town.html`; the fake in-browser economy from that file is
 gone. Everything shown comes from the read-only FastAPI API (`api/`):
-the frontend is an observer, except the **Next day** button: one click is one tick = one day, via `POST /tick` (scripted autopilot agents, no LLM/Groq).
+the frontend is an observer, except the **Next day** button (one click = one tick = one day, `POST /tick`, scripted autopilot agents, no LLM/Groq) and the **disaster buttons** (earthquake / outbreak / unemployment / price shock, `POST /inject`, optional target agent or random eligible).
 
 ## Run locally (two terminals, from the repo root)
 
 Terminal 1 — FastAPI (plays an autopilot run, then serves it read-only):
 
 ```powershell
-python -m api.serve --days 7 --seed 1 --port 8000
+uvicorn api.main:app --reload --port 8000
 ```
 
 Terminal 2 — frontend:
@@ -35,6 +35,7 @@ Open http://127.0.0.1:5173
 | Agent panel (click a figure) | `GET /state` agent snapshot |
 | Agent stats table (all 20) | `GET /state` agents |
 | Next day button | `POST /tick`, then re-reads everything |
+| Disaster buttons | `POST /inject` with type + optional target, summary banner, then re-reads everything |
 
 The page polls every 3 seconds. `api.serve --days N` plays N autopilot
 days before serving; use `--days 0` to start at day 0 and step forward

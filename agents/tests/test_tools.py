@@ -237,19 +237,19 @@ def test_lookup_reputation_works_in_the_fake_world():
     assert result.data["thefts"] == 0
 
 
-def test_not_yet_built_lookups_fail_cleanly_with_not_implemented():
+def test_extended_lookups_work():
     world = FakeWorld()
     obs = world.observation("nurse")
-    for tool in ["inspect_damage", "assess_loan_risk", "assess_property_roi"]:
-        result = execute_lookup(world, MemoryStore(), obs, tool)
-        assert not result.ok
-        assert result.error_code == ErrorCode.NOT_IMPLEMENTED, tool
+    assert execute_lookup(world, MemoryStore(), obs, "inspect_damage").ok
+    assert execute_lookup(world, MemoryStore(), obs, "assess_property_roi").ok
+    assert execute_lookup(world, MemoryStore(), obs, "assess_loan_risk",
+                          {"target": "student"}).ok
 
 
-def test_stubbed_action_wrappers_pass_through_not_implemented():
+def test_no_action_is_stubbed_any_more():
     for kind in ["lend", "steal", "attack", "set_price", "investigate"]:
         result = stubbed_action(kind)
-        assert result.error_code == ErrorCode.NOT_IMPLEMENTED, kind
+        assert result.error_code != ErrorCode.NOT_IMPLEMENTED, kind
 
 
 # ---------- validator ----------
@@ -301,10 +301,9 @@ def test_seller_for_item_uses_live_prices_and_static_fallback():
     assert seller_for_item("repair") is None  # not a buyable good
     assert own_shop_items("grocery_owner") == ["food_grocery"]
     assert own_shop_items("bakery_owner") == ["food_bread", "cake"]
-    # Pharmacist sells medicine (no GOODS item in v0) and the hardware
-    # owner sells only the unbuyable repair service: neither has a
-    # buyable own-shop item, so neither is blocked from buying food.
-    assert own_shop_items("pharmacist") == []
+    # Pharmacist sells medicine; the hardware owner sells only the
+    # unbuyable repair service.
+    assert own_shop_items("pharmacist") == ["medicine"]
     assert own_shop_items("hardware_owner") == []
     assert "food_grocery" in buyable_items("bakery_owner")
 

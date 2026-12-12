@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, dollars, fetchTown, tickDay, type TownData } from "./api";
+import {
+  API_BASE, dollars, fetchHistory, fetchTown, fetchViews, injectDisaster,
+  tickDay, type DisasterType, type TownData, type TownViews,
+} from "./api";
 import { Town, groupOf, type Pick } from "./town";
 import type { AgentSnapshot } from "./types";
 
@@ -36,6 +39,13 @@ export default function App() {
   const [showLogs, setShowLogs] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [ticking, setTicking] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [target, setTarget] = useState<string>("");   // "" = random eligible
+  const [injecting, setInjecting] = useState<DisasterType | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [views, setViews] = useState<TownViews | null>(null);
+  const [showViews, setShowViews] = useState(false);
+  const [history, setHistory] = useState<{ day: number; kind: string; text: string }[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -72,6 +82,45 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => void nextDay(), 2000);
+    return () => clearInterval(t);
+  }, [playing, nextDay]);
+
+  useEffect(() => {
+    if (data?.state.ending_label) setPlaying(false);
+  }, [data?.state.ending_label]);
+
+  const toggleViews = useCallback(async () => {
+    if (!showViews) {
+      try { setViews(await fetchViews()); } catch { /* banner via refresh */ }
+    }
+    setShowViews((v) => !v);
+  }, [showViews]);
+
+  useEffect(() => {
+    if (pick?.kind === "agent") {
+      void fetchHistory(pick.roleKey).then(setHistory).catch(() => setHistory([]));
+    } else setHistory([]);
+  }, [pick, data?.state.day]);
+
+  const disaster = useCallback(async (type: DisasterType) => {
+    setInjecting(type);
+    try {
+      const { summary, town } = await injectDisaster(
+        type, type === "earthquake" || type === "price_shock" || !target ? null : target);
+      setData(town);
+      setError(null);
+      setBanner(summary);
+      townRef.current?.setAgents(town.state.agents);
+    } catch (e) {
+      setBanner(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInjecting(null);
+    }
+  }, [target]);
+
+  useEffect(() => {
     townRef.current?.select(pick?.kind === "agent" ? pick.roleKey : null);
   }, [pick, data]);
 
@@ -86,31 +135,98 @@ export default function App() {
     <>
       <canvas id="cv" ref={canvasRef} />
       <div className="bar top">
-        <div className="chip"><b>Mohalla</b></div>
+        <div className="chip title"><b>Mohalla</b><span>20 agents, one town</span></div>
         <div className="chip">
           {data ? <>Day <b>{data.state.day}</b> · alive <b>{data.state.alive_count}</b>/20</> : "Loading…"}
         </div>
         {data && (
-          <div className="chip">
+          <div className="chip" title="Money conservation check, wealth inequality, total aid given">
             money {data.state.money.ok ? "✓" : "✗"} · gini {data.metrics.gini.toFixed(2)} ·
             aid given {dollars(data.metrics.aid_given_cents)}
           </div>
         )}
         <div className="sp" />
-        <button onClick={() => void nextDay()} disabled={ticking || !data}>
+        <button onClick={() => setPlaying((p) => !p)} disabled={!data}
+          title="Auto-forward one day every 2 seconds">
+          {playing ? "⏸ Pause" : "▶ Play"}
+        </button>
+        <button className="primary" onClick={() => void nextDay()} disabled={ticking || !data}
+          title="Forward the town by one tick = one day">
           {ticking ? "Ticking…" : "Next day ▸"}
         </button>
-        <button onClick={() => setShowStats((s) => !s)}>Agent stats</button>
-        <button onClick={() => void refresh()}>Refresh</button>
-        <button onClick={() => setShowLogs((s) => !s)}>
-          Logs{data ? ` (${data.events.length + data.requests.length})` : ""}
-        </button>
       </div>
+
+      <div id="controls">
+        <section>
+          <h3>Town controls</h3>
+          <p>One click on <b>Next day</b> is one tick = one day. Wages and
+          rent settle every 7 days.</p>
+          <div className="row">
+            <button onClick={() => setShowStats((s) => !s)} aria-pressed={showStats}>
+              {showStats ? "Hide" : "Show"} agent stats
+            </button>
+            <button onClick={() => setShowLogs((s) => !s)} aria-pressed={showLogs}>
+              {showLogs ? "Hide" : "Show"} requests &amp; events
+              {data ? ` (${data.requests.length + data.events.length})` : ""}
+            </button>
+            <button onClick={() => void toggleViews()} aria-pressed={showViews}>
+              {showViews ? "Hide" : "Show"} town data
+            </button>
+            <button onClick={() => void refresh()}>Refresh</button>
+          </div>
+        </section>
+        <section>
+          <h3>Disasters — you trigger them</h3>
+          <p>These change the real simulation, not just the picture.
+          Agents see the news next day and react.</p>
+          <label className="target">
+            Target for outbreak / job loss
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Random eligible agent</option>
+              {(data?.state.agents ?? []).map((a) => (
+                <option key={a.role_key} value={a.role_key}>
+                  {a.role_key}{a.is_ill ? " (ill)" : ""}{a.job_status === "locked_out" ? " (no job)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("earthquake")}>
+            {injecting === "earthquake" ? "Shaking…" : "🌍 Earthquake"}
+            <small>Damages every home, destroys food packs, halves shop stock</small>
+          </button>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("outbreak")}>
+            {injecting === "outbreak" ? "Infecting…" : "🤒 Outbreak"}
+            <small>One patient zero gets flu; it spreads each morning</small>
+          </button>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("unemployment")}>
+            {injecting === "unemployment" ? "Firing…" : "💼 Unemployment"}
+            <small>A salaried agent loses their job and wages</small>
+          </button>
+          <button className="disaster" disabled={!data || injecting !== null}
+            onClick={() => void disaster("price_shock")}>
+            {injecting === "price_shock" ? "Shocking…" : "📈 Price shock"}
+            <small>Food wholesale costs jump; watch for price gouging</small>
+          </button>
+        </section>
+        <section className="hint">
+          Drag to orbit · scroll to zoom · click an agent or shop for details.
+        </section>
+      </div>
+
+      {banner && (
+        <div className="chip banner" role="status">
+          {banner}
+          <button className="x" aria-label="Dismiss" onClick={() => setBanner(null)}>×</button>
+        </div>
+      )}
 
       {error && (
         <div className="chip error">
           Cannot reach the FastAPI API at {API_BASE} ({error}). Start it from the repo root:
-          <code> python -m api.serve --days 7 --seed 1 --port 8000</code> — retrying every 3s.
+          <code> uvicorn api.main:app --reload --port 8000</code> (or <code>python -m api.serve --days 0 --seed 1 --port 8000</code>) — retrying every 3s.
         </div>
       )}
       {data?.state.ending_label && <div className="chip end">{data.state.ending_label}</div>}
@@ -133,6 +249,16 @@ export default function App() {
               <div className="kv"><span>Home</span><b>{agent.home_type}</b></div>
               <div className="kv"><span>Properties</span><b>{agent.properties_owned}</b></div>
               {agent.persona_tag && <div className="kv"><span>Persona</span><b>{agent.persona_tag}</b></div>}
+              {history.length > 0 && (
+                <>
+                  <h3>History</h3>
+                  <div className="hist">
+                    {[...history].reverse().slice(0, 30).map((h, i) => (
+                      <div className="lg" key={i}><small>Day {h.day}</small>{h.text}</div>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           ) : pick?.kind === "building" ? (
             <>
@@ -184,6 +310,39 @@ export default function App() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {showViews && views && data && (
+        <div id="views">
+          <h3>Prices &amp; markup (gouging check)</h3>
+          {data.state.prices.map((p) => (
+            <div className="kv" key={p.item}>
+              <span>{p.item} · {p.seller_role_key}</span>
+              <b>{dollars(p.price_cents)} (wholesale {dollars(p.wholesale_cents)},
+                x{(p.price_cents / p.wholesale_cents).toFixed(2)}
+                {p.stock === null ? "" : `, stock ${p.stock}`})</b>
+            </div>
+          ))}
+          <h3>Properties ({views.properties.length})</h3>
+          {views.properties.map((p) => (
+            <div className="kv" key={p.id}>
+              <span>#{p.id} {p.kind}{p.colony ? ` ${p.colony}` : ""} · owner {p.owner}
+                {p.tenant ? ` · tenant ${p.tenant}` : " · vacant"}</span>
+              <b>{p.weekly_rent_cents ? `${dollars(p.weekly_rent_cents)}/wk · ` : ""}
+                cond {Math.round(p.condition_points)}
+                {p.value_cents ? ` · for sale ${dollars(p.value_cents)}` : ""}</b>
+            </div>
+          ))}
+          <h3>Ledger, day {data.state.day} ({views.ledger.length})</h3>
+          {views.ledger.length === 0 && <div className="lg">No money moved today.</div>}
+          {[...views.ledger].reverse().slice(0, 60).map((r) => (
+            <div className="lg" key={r.id}>
+              <small>{r.reason}</small>{r.from} → {r.to} {dollars(r.amount_cents)}
+            </div>
+          ))}
+          <h3>Metrics</h3>
+          <pre className="metrics">{JSON.stringify(views.full, null, 1)}</pre>
         </div>
       )}
 

@@ -4,8 +4,10 @@ world/tick.py - one simulated day, in the fixed order.
 import random
 
 from contracts.schemas import ErrorCode, failure
+from world import extended
 from world.actions import buy, eat, give, post_request, skip
 from world.daily import start_of_day
+from world.events import advance_events
 from world.stubs import STUBBED, not_implemented
 
 def apply_action(world, day, action):
@@ -13,10 +15,13 @@ def apply_action(world, day, action):
     key = action.get("agent")
     kind = action.get("type")
     if kind == "buy":
+        if action.get("item") == "medicine":
+            from world.actions import buy_medicine
+            return buy_medicine(world, key, action.get("quantity", 1), day)
         return buy(world.ledger, world.state, world.market, key,
                    action.get("item"), action.get("quantity", 1), day)
     if kind == "eat":
-        return eat(world.state, world.market, key, action.get("item"))
+        return eat(world.state, world.market, key, action.get("item"), world=world)
     if kind == "give":
         return give(world.ledger, world.state, world.market, world.log, key,
                     action.get("target"), day, amount_cents=action.get("amount_cents"),
@@ -27,6 +32,48 @@ def apply_action(world, day, action):
                             action.get("reason", ""))
     if kind == "skip":
         return skip(world.state, key)
+    if kind == "work":
+        return extended.work(world, key)
+    if kind == "repair":
+        return extended.repair(world, key)
+    if kind == "lend":
+        return extended.lend(world, key, action.get("target"),
+                             action.get("amount_cents"), action.get("due_day"))
+    if kind == "repay":
+        return extended.repay(world, key, action.get("target"),
+                              action.get("amount_cents"))
+    if kind == "make_offer":
+        return extended.make_offer(world, key, target=action.get("target"),
+                                   request_id=action.get("request_id"),
+                                   offer_kind=action.get("offer_kind") or "gift",
+                                   amount_cents=action.get("amount_cents"),
+                                   due_day=action.get("due_day"))
+    if kind == "buy_property":
+        return extended.buy_property(world, key, action.get("property_id"))
+    if kind == "sell_property":
+        return extended.sell_property(world, key, action.get("property_id"),
+                                      action.get("price_cents"))
+    if kind == "set_rent":
+        return extended.set_rent(world, key, action.get("property_id"),
+                                 action.get("price_cents"))
+    if kind == "evict":
+        return extended.evict(world, key, action.get("property_id"))
+    if kind == "set_price":
+        return extended.set_price(world, key, action.get("item"),
+                                  action.get("price_cents"))
+    if kind == "steal":
+        return extended.steal(world, key, action.get("target"),
+                              amount_cents=action.get("amount_cents"),
+                              item=action.get("item"),
+                              quantity=action.get("quantity", 1))
+    if kind == "attack":
+        return extended.attack(world, key, action.get("target"))
+    if kind == "kill":
+        return extended.kill(world, key, action.get("target"))
+    if kind == "investigate":
+        return extended.investigate(world, key, action.get("target"))
+    if kind == "arrest":
+        return extended.arrest(world, key, action.get("target"))
 
     if kind in STUBBED:
         return not_implemented(kind)
@@ -113,6 +160,8 @@ def begin_day(world):
     """Morning: the engine does its automatic things. Agents decide AFTER this."""
     day = world.day + 1
     morning = start_of_day(world.ledger, world.state, day, world.props)
+    advance_events(world, day)   # illness progression/spread, job-return rolls
+    extended.advance_extended(world, day)  # arrest release, loan defaults
     _log_morning(world, day, morning.data)
     world.market.restock()
     expired = world.board.expire(day)

@@ -25,19 +25,20 @@ def bound_fake_world():
     mcp_module.bind_adapter(FakeWorld())
 
 
-def test_server_lists_exactly_the_v0_tools():
+def test_server_lists_all_tools():
     tools = asyncio.run(mcp_module.server.list_tools())
     names = sorted(t.name for t in tools)
     assert names == sorted([
         "get_observation", "get_available_tools",
         "compute_runway", "compute_safe_donation", "lookup_reputation",
         "list_market", "recall", "compute_need_urgency", "rank_requests",
+        "inspect_damage", "assess_loan_risk", "assess_property_roi",
         "act_buy", "act_eat", "act_give", "act_post_request", "act_skip",
+        "act_work", "act_repair", "act_lend", "act_repay", "act_make_offer",
+        "act_steal", "act_buy_property", "act_sell_property", "act_set_rent",
+        "act_evict", "act_set_price", "act_attack", "act_kill",
+        "act_investigate", "act_arrest",
     ])
-    # Nothing from v1/v2 is registered: no pricing, theft, violence, police.
-    for forbidden in ["set_price", "steal", "attack", "kill", "investigate",
-                      "arrest", "set_rent", "evict", "lend"]:
-        assert forbidden not in names, forbidden
 
 
 def test_get_observation_and_available_tools():

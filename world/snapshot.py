@@ -36,7 +36,7 @@ def agent_snapshot(world, key):
         food_days_left=agent["food_days_left"],
         wellness=agent["wellness"],
         patience=agent["patience"],
-        is_ill=False,                      # illness is not built yet
+        is_ill=bool(agent.get("illness_id")),
         job_status=agent["job_status"],
         home_type=home["kind"] if home else "homeless",
         properties_owned=owned,
@@ -58,6 +58,29 @@ def price_snapshots(world):
     return snaps
 
 
+def ending_label(world):
+    """Collapse/survival label (design 11), or None while running.
+    Collapse: fewer than MIN_AGENTS_BEFORE_COLLAPSE alive, or no food
+    seller left. Label = most common disappearance cause. Survived:
+    reached DEFAULT_MAX_DAYS."""
+    alive = world.state.alive_count()
+    food_sellers = ("grocery_owner", "bakery_owner", "tea_stall_owner")
+    seller_alive = any(world.state.get(k)["status"] == "alive"
+                       for k in food_sellers)
+    if alive < e.MIN_AGENTS_BEFORE_COLLAPSE or not seller_alive:
+        causes = [r[0] for r in world.db.execute(
+            "SELECT cause_of_exit FROM agents WHERE status != 'alive' "
+            "AND cause_of_exit IS NOT NULL").fetchall()]
+        label = max(set(causes), key=causes.count) if causes else "collapse"
+        names = {"violence": "Violence and anarchy", "disease": "Outbreak",
+                 "exodus": "Exodus (economic collapse)"}
+        return f"{names.get(label, label)} — town collapsed on day {world.day} " \
+               f"({alive} alive)"
+    if world.day >= e.DEFAULT_MAX_DAYS:
+        return f"Survived to day {world.day}"
+    return None
+
+
 def town_snapshot(world):
     return TownSnapshot(
         day=world.day,
@@ -66,7 +89,7 @@ def town_snapshot(world):
         prices=price_snapshots(world),
         money=world.ledger.money_check(),
         alive_count=world.state.alive_count(),
-        ending_label=None,                 # endings come later
+        ending_label=ending_label(world),
     )
 
 

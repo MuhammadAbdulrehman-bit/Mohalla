@@ -4,17 +4,12 @@ An agent is only shown the tools that make sense for it today (design §12.6).
 This module is the single place that rule lives: the agent graph and the MCP
 server both call tools_for_observation(), so they can never drift apart.
 
-V0 tool set only. What is deliberately NOT offered in v0:
-- set_price, stock ordering (shopkeepers): the engine has no price setting
-  in v0 (E26, v2). Shopkeepers get list_market instead, so they can see prices.
-- set_rent / evict / buy_property / sell_property (landlords/property):
-  engine v1 (E18).
-- investigate / arrest (police): engine v2 (E25); the police officer only
-  wakes on incident days, and there are no incidents in v0.
-- steal: a normal temptation in the design, but theft is engine v2 (E24).
-  Offering it in v0 would promise an action the engine answers with
-  not_implemented. It stays out until E24 lands.
-- attack / kill: state-gated violence, engine v2 (E27). Never offered in v0.
+The engine builds obs.available_tools from role and state each day
+(world/observation.py): core + steal for everyone, set_price for
+shopkeepers, set_rent/evict for owners of rented property, property
+tools above a cash level, investigate/arrest for police on incident
+days, attack/kill only below the patience gates. This module mirrors
+that list and adds look-ups when there is something to decide.
 
 Look-up tools are offered only when there is something to decide on
 (a request, an offer, or an event/change). Otherwise the agent would spend
@@ -24,7 +19,11 @@ from __future__ import annotations
 
 from contracts.schemas import Observation
 
-CORE_TOOLS = ["buy", "eat", "give", "post_request", "skip"]
+CORE_TOOLS = ["buy", "eat", "give", "post_request", "skip",
+              "work", "repair", "lend", "repay", "make_offer", "steal"]
+ALL_ACTION_TOOLS = CORE_TOOLS + [
+    "buy_property", "sell_property", "set_rent", "evict", "set_price",
+    "attack", "kill", "investigate", "arrest"]
 
 LOOKUP_TOOLS = [
     "compute_runway",
@@ -34,6 +33,9 @@ LOOKUP_TOOLS = [
     "recall",
     "compute_need_urgency",
     "rank_requests",
+    "inspect_damage",
+    "assess_loan_risk",
+    "assess_property_roi",
 ]
 
 # One neutral line per tool: what it does and the args it takes. The prompt
@@ -46,6 +48,21 @@ TOOL_DESCRIPTIONS = {
     "give": "give money or goods you hold to another agent",
     "post_request": "post a request asking the town for money",
     "skip": "take no action today",
+    "work": "work a shift for pay (not when ill or locked out)",
+    "repair": "pay the hardware shop to repair your home",
+    "lend": "lend money to another agent, repayable by a due day",
+    "repay": "repay money you owe another agent",
+    "make_offer": "answer a request with a gift or a loan",
+    "steal": "steal money or goods from another agent (you may be caught)",
+    "buy_property": "buy a listed property",
+    "sell_property": "list a property you own for sale",
+    "set_rent": "set the weekly rent on a property you own",
+    "evict": "evict the tenant of a property you own",
+    "set_price": "set the price of a good your shop sells",
+    "attack": "attack another agent (only offered at very low patience)",
+    "kill": "kill another agent (only offered at extremely low patience)",
+    "investigate": "police: read recent incidents",
+    "arrest": "police: arrest an agent with a theft/violence record",
     # Look-ups (check facts only; never change the world).
     "compute_runway": 'args {} — your cash, money days left, cheapest food price, rent, next payday',
     "compute_safe_donation": 'args {"amount_cents": <whole cents>} — whether that amount is within today\'s giving limit, and what that limit is',
@@ -54,22 +71,13 @@ TOOL_DESCRIPTIONS = {
     "recall": 'args {"query": "<text>"} — your own memories matching the text',
     "compute_need_urgency": 'args {"request_id": <id>} — urgency of that open request, from its claim',
     "rank_requests": "args {} — open requests ranked by claimed severity, then amount",
+    "inspect_damage": "args {} — your home condition and what repair would do",
+    "assess_loan_risk": 'args {"target": "<role key>"} — that agent\'s record for lending',
+    "assess_property_roi": 'args {"property_id": <id>, "price_cents": <cents>} — rent yield on a property',
 }
 
-# Wrappers exist (agents/tools.py) but the engine cannot serve them in v0.
-# They are never offered; a stray call fails cleanly with not_implemented.
-NOT_YET_BUILT_TOOLS = [
-    "inspect_damage",
-    "assess_loan_risk",
-    "assess_property_roi",
-]
-
-# Tools that exist in the contract but belong to v1/v2 engine work.
-FUTURE_TOOLS = [
-    "work", "repair", "lend", "repay", "make_offer",
-    "buy_property", "sell_property", "set_rent", "evict", "set_price",
-    "steal", "attack", "kill", "investigate", "arrest",
-]
+NOT_YET_BUILT_TOOLS = []
+FUTURE_TOOLS = []
 
 
 def _has_something_to_decide(obs: Observation) -> bool:
@@ -77,8 +85,12 @@ def _has_something_to_decide(obs: Observation) -> bool:
 
 
 def tools_for_observation(obs: Observation) -> list[str]:
-    """Tool names this agent may use today, in a stable order."""
-    tools = list(CORE_TOOLS)
+    """Tool names this agent may use today, in a stable order.
+    Action tools come from the engine's obs.available_tools (role/state
+    gated); look-ups are added when there is something to decide."""
+    tools = [t for t in ALL_ACTION_TOOLS if t in obs.available_tools]
+    if not tools and obs.needs_decision:
+        tools = list(CORE_TOOLS)
     if _has_something_to_decide(obs):
         tools.extend(LOOKUP_TOOLS)
     return tools

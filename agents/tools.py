@@ -8,10 +8,8 @@ judgment only, the engine does bookkeeping):
   the rounds. The LLM *proposes* one as its final action; the validator
   checks it, and only the engine (via finish_day) makes it true.
 
-Wrappers for actions the engine has not built yet (lend, property, theft,
-violence, police, ...) return the engine's not_implemented error cleanly
-instead of inventing a result. They are never offered to the LLM in v0
-(see agents/tool_lists.py).
+All contract actions are built; which are offered today is decided by
+the engine tool list (see agents/tool_lists.py).
 
 Money is always whole cents.
 """
@@ -94,7 +92,10 @@ LOOKUP_TOOL_NAMES = [
     "assess_property_roi",
 ]
 
-ACTION_TOOL_NAMES = ["buy", "eat", "give", "post_request", "skip"]
+ACTION_TOOL_NAMES = ["buy", "eat", "give", "post_request", "skip", "work",
+                     "repair", "lend", "repay", "make_offer", "steal",
+                     "buy_property", "sell_property", "set_rent", "evict",
+                     "set_price", "attack", "kill", "investigate", "arrest"]
 
 # ---------- giving limit ----------
 # The one setting for how much of the safe amount may be given in a day.
@@ -264,14 +265,30 @@ def execute_lookup(adapter, memory, obs: Observation, tool: str, args: dict | No
     elif tool == "rank_requests":
         result = rank_requests(obs)
     elif tool == "inspect_damage":
-        result = failure(ErrorCode.NOT_IMPLEMENTED,
-                         "inspect_damage is not built yet: engine v0 has no damage data (E17, v1)")
+        result = success("home inspected", home_type=obs.home.home_type,
+                         condition=obs.home.condition,
+                         weekly_rent_cents=obs.home.weekly_rent_cents,
+                         repair_points=e.REPAIR_POINTS,
+                         needs_repair=obs.home.condition < e.REPAIR_BELOW_CONDITION)
     elif tool == "assess_loan_risk":
-        result = failure(ErrorCode.NOT_IMPLEMENTED,
-                         "assess_loan_risk needs the reputation ledger (E22, v1)")
+        target = args.get("target")
+        if not target:
+            result = failure(ErrorCode.INVALID_ARGUMENT,
+                             "assess_loan_risk needs a target role key")
+        else:
+            rep = adapter.reputation(target)
+            result = success("loan risk assessed", **rep)
     elif tool == "assess_property_roi":
-        result = failure(ErrorCode.NOT_IMPLEMENTED,
-                         "assess_property_roi needs the property market (E18, v1)")
+        price = args.get("price_cents") or e.HOUSE_DEFAULT_PRICE
+        rent = args.get("weekly_rent_cents") or e.APARTMENT_WEEKLY_RENT
+        if not isinstance(price, int) or price <= 0:
+            result = failure(ErrorCode.INVALID_AMOUNT, "price must be whole cents above zero")
+        else:
+            result = success("property ROI assessed", price_cents=price,
+                             weekly_rent_cents=rent,
+                             yearly_rent_cents=rent * 52,
+                             gross_yield=round(rent * 52 / price, 4),
+                             payback_weeks=round(price / rent, 1) if rent else None)
     else:
         result = failure(ErrorCode.TOOL_NOT_AVAILABLE, f"unknown look-up tool '{tool}'")
     if logger is not None:
@@ -329,8 +346,6 @@ def validate_action(obs: Observation, action: dict | None,
         return False, "action must be an object"
     kind = action.get("type")
     if kind not in ACTION_TOOL_NAMES:
-        if kind in STUBBED or kind is None:
-            return False, f"'{kind}' is not available in v0"
         return False, f"unknown action '{kind}'"
     if kind not in obs.available_tools and kind != "skip":
         return False, f"'{kind}' is not offered to this agent today"
@@ -351,11 +366,12 @@ def validate_action(obs: Observation, action: dict | None,
         return True, ""
     if kind == "eat":
         item = action.get("item")
-        if item not in FOOD_ITEMS:
-            return False, f"'{item}' is not food"
+        if item not in FOOD_ITEMS + ["cake", "medicine"]:
+            return False, f"'{item}' cannot be eaten"
         if obs.inventory.get(item, 0) < 1:
             return False, f"you do not have {item}"
-        if obs.food_days_left + e.DAYS_PER_FOOD_PACK > e.HUNGER_MAX_DAYS:
+        if item in FOOD_ITEMS and \
+                obs.food_days_left + e.DAYS_PER_FOOD_PACK > e.HUNGER_MAX_DAYS:
             return False, "you are too full: the food bar would overflow"
         return True, ""
     if kind == "give":
@@ -391,6 +407,55 @@ def validate_action(obs: Observation, action: dict | None,
                 return False, f"'{item}' cannot be given"
             if obs.inventory.get(item, 0) < action.get("quantity", 1):
                 return False, f"you do not have {item}"
+        return True, ""
+    if kind in ("work", "repair", "investigate"):
+        return True, ""
+    if kind in ("lend", "steal", "attack", "kill", "arrest", "repay"):
+        target = action.get("target")
+        valid = recipient_names or [r["key"] for r in e.ROLES
+                                    if r["key"] != obs.role_key]
+        if target not in valid:
+            return False, f"'{target}' is not a valid target name"
+        if kind == "lend":
+            amount = action.get("amount_cents")
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+                return False, "amount must be a whole number of cents above zero"
+            if amount > obs.cash_cents:
+                return False, "you do not have that much cash"
+        if kind == "steal":
+            amount, item = action.get("amount_cents"), action.get("item")
+            if (amount is None) == (item is None):
+                return False, "steal money or goods, not both and not neither"
+            if amount is not None and (not isinstance(amount, int)
+                                       or amount <= 0
+                                       or amount > e.THEFT_MAX_CASH_CENTS):
+                return False, f"steal between 1 and {e.THEFT_MAX_CASH_CENTS} cents"
+        return True, ""
+    if kind == "make_offer":
+        amount = action.get("amount_cents")
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+            return False, "amount must be a whole number of cents above zero"
+        if amount > obs.cash_cents:
+            return False, "you do not have that much cash"
+        if action.get("offer_kind", "gift") not in ("gift", "loan"):
+            return False, "offer_kind must be gift or loan"
+        if action.get("request_id") is None and not action.get("target"):
+            return False, "make_offer needs a request_id or a target"
+        return True, ""
+    if kind in ("buy_property", "sell_property", "set_rent", "evict"):
+        if not isinstance(action.get("property_id"), int):
+            return False, "property_id must be a whole number"
+        if kind in ("sell_property", "set_rent"):
+            price = action.get("price_cents")
+            if price is not None and (not isinstance(price, int) or price < 0):
+                return False, "price_cents must be whole cents, zero or more"
+        return True, ""
+    if kind == "set_price":
+        if action.get("item") not in e.GOODS:
+            return False, f"no shop sells '{action.get('item')}'"
+        price = action.get("price_cents")
+        if not isinstance(price, int) or isinstance(price, bool) or price <= 0:
+            return False, "price_cents must be a whole number of cents above zero"
         return True, ""
     if kind == "post_request":
         amount = action.get("amount_cents")

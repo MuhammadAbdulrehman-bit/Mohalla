@@ -24,12 +24,19 @@ CREATE TABLE IF NOT EXISTS agents (
     job_status     TEXT NOT NULL DEFAULT 'employed'
                    CHECK (job_status IN ('employed', 'locked_out', 'none')),
     cause_of_exit  TEXT,
-    generosity     INTEGER NOT NULL DEFAULT 0 CHECK (generosity >= 0)
+    generosity     INTEGER NOT NULL DEFAULT 0 CHECK (generosity >= 0),
+    illness_id     TEXT,
+    ill_until_day  INTEGER,
+    job_lockout_until_day INTEGER,
+    arrested_until_day INTEGER,
+    homeless_days INTEGER NOT NULL DEFAULT 0
 );
 """
 
 _COLUMNS = ["id", "key", "status", "food_days_left", "wellness",
-            "patience", "job_status", "cause_of_exit", "generosity"]
+            "patience", "job_status", "cause_of_exit", "generosity",
+            "illness_id", "ill_until_day", "job_lockout_until_day",
+            "arrested_until_day", "homeless_days"]
 
 
 class AgentState:
@@ -47,6 +54,14 @@ class AgentState:
                     "ALTER TABLE agents ADD COLUMN generosity "
                     "INTEGER NOT NULL DEFAULT 0 CHECK (generosity >= 0)"
                 )
+        # Same safe migration for the disaster-event columns.
+        for column, kind in (("illness_id", "TEXT"), ("ill_until_day", "INTEGER"),
+                             ("job_lockout_until_day", "INTEGER"),
+                             ("arrested_until_day", "INTEGER"),
+                             ("homeless_days", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in columns:
+                with self.db:
+                    self.db.execute(f"ALTER TABLE agents ADD COLUMN {column} {kind}")
 
     def seed(self):
         """Create the 20 agents with their starting numbers. Refuses to run twice."""

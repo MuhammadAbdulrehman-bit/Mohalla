@@ -64,11 +64,39 @@ def buy(ledger, state, market, key, item, quantity, day):
     )
 
 
-def eat(state, market, key, item):
-    """Use one food pack from the inventory to get food days back."""
+def buy_medicine(world, key, quantity, day):
+    """Buy medicine; if ill, one dose is taken at once and treats it."""
+    result = buy(world.ledger, world.state, world.market, key,
+                 "medicine", quantity, day)
+    if not result.ok:
+        return result
+    from world.extended import treat_illness
+    if treat_illness(world, key):
+        world.market.remove_item(key, "medicine", 1)
+        result.data["treated"] = True
+        result.message = "bought medicine and took it: illness treated"
+    return result
+
+
+def eat(state, market, key, item, world=None):
+    """Use one food pack (food days), a cake (wellness), or medicine."""
     agent, error = _living_agent(state, key)
     if error:
         return error
+    if item in ("cake", "medicine"):
+        removed = market.remove_item(key, item, 1)
+        if not removed.ok:
+            return removed
+        if item == "cake":
+            state.change(key, "wellness", e.CAKE_WELLNESS_GAIN)
+            return success("ate cake", item=item,
+                           wellness=state.get(key)["wellness"])
+        if world is not None:
+            from world.extended import treat_illness
+            treated = treat_illness(world, key)
+        else:
+            treated = False
+        return success("took medicine", item=item, treated=treated)
     if item not in FOOD_ITEMS:
         return failure(ErrorCode.INVALID_ARGUMENT, f"'{item}' is not food")
     if agent["food_days_left"] + e.DAYS_PER_FOOD_PACK > e.HUNGER_MAX_DAYS:

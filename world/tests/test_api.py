@@ -111,3 +111,25 @@ def test_tick_forwards_exactly_one_day(client, world):
     # A second tick is one more day, not two.
     assert client.post("/tick").json()["day"] == before + 2
     assert client.get("/health").json() == {"ok": True, "day": before + 2}
+
+
+def test_inject_disasters_through_the_api(client):
+    r = client.post("/inject", json={"type": "unemployment",
+                                     "target": "factory_worker_1"})
+    assert r.status_code == 200
+    assert r.json()["event"]["target"] == "factory_worker_1"
+    agents = {a["role_key"]: a for a in r.json()["state"]["agents"]}
+    assert agents["factory_worker_1"]["job_status"] == "locked_out"
+
+    r = client.post("/inject", json={"type": "outbreak", "target": "nurse"})
+    assert r.status_code == 200
+    agents = {a["role_key"]: a for a in r.json()["state"]["agents"]}
+    assert agents["nurse"]["is_ill"] is True
+
+    assert client.post("/inject", json={"type": "earthquake"}).status_code == 200
+    # Bad requests explain themselves instead of crashing.
+    r = client.post("/inject", json={"type": "unemployment",
+                                     "target": "grocery_owner"})
+    assert r.status_code == 400
+    assert "no boss" in r.json()["detail"]
+    assert client.post("/inject", json={"type": "meteor"}).status_code == 400
