@@ -732,6 +732,10 @@ class GroqLLM:
         # Format of all five actions, shown equally with placeholder
         # values — no single worked example favouring one action.
         lines.append(
+            'Also include "thought": one short first-person sentence '
+            "saying what you are thinking today (shown in the dashboard "
+            "under your name).")
+        lines.append(
             "Reply with JSON only, exactly one of:")
         lines.append('  {"lookups": [{"tool": "<look-up name>", "args": {...}}, ...]}')
         lines.append('  {"action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}')
@@ -869,12 +873,16 @@ def _parse_decision(text: str) -> dict:
             decision = {}
     if not isinstance(decision, dict):
         decision = {}
+    thought = decision.get("thought")
+    thought = thought.strip()[:280] if isinstance(thought, str) else None
     if "action" in decision and isinstance(decision["action"], dict):
-        return {"action": decision["action"]}
-    if "lookups" in decision and isinstance(decision["lookups"], list):
+        out = {"action": decision["action"]}
+    elif "lookups" in decision and isinstance(decision["lookups"], list):
         lookups = [lk for lk in decision["lookups"] if isinstance(lk, dict)]
         action = _action_from_lookups(lookups)
-        if action is not None:
-            return {"action": action}
-        return {"lookups": lookups}
-    return {"action": {"type": "skip"}}
+        out = {"action": action} if action is not None else {"lookups": lookups}
+    else:
+        out = {"action": {"type": "skip"}}
+    if thought:
+        out["thought"] = thought
+    return out

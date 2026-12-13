@@ -124,7 +124,8 @@ routes each one. No action returns `not_implemented` any more
 | Who decides selector | Autopilot / Groq LLM / Stub LLM for the next tick, with token-usage banner after a Groq day | `frontend/src/App.tsx`, `frontend/src/api.ts: AgentMode` |
 | Disaster buttons | Earthquake, outbreak, unemployment, price shock with descriptions + target dropdown (random eligible or specific agent), result banner | `frontend/src/App.tsx`, `frontend/src/api.ts: injectDisaster` |
 | Agent stats | Table of all 20 agents (cash, food, wellness, patience, status, job, home, ill marker); row click selects the agent | `frontend/src/App.tsx` |
-| Agent/shop detail | Click an agent for bars (food/wellness/patience), cash, home, properties, persona, event history; click a shop for real prices/stock | `frontend/src/App.tsx`, `frontend/src/api.ts: fetchHistory` |
+| Agent/shop detail | Click an agent for cash, income, home, properties, job, bars (food days/wellness/patience), status/attack/kill-unlock tags, event history; click a shop for real prices/stock. UI style ported from `Mohalla_new_UI.html` (cream chunky cards, Baloo 2/Nunito, day/night cycle + clock, People/Logs panels, Speed button) | `frontend/src/App.tsx`, `frontend/src/styles.css`, `frontend/src/town.ts` |
+| Agent thoughts | Inspector **Show thoughts** button lists what the agent thought each day, newest first, with source + action. Groq/Stub LLMs include a one-sentence `thought` in their JSON reply (prompt asks for it, parser keeps it, graph records it per day); autopilot records its scripted choice, labelled as such | `orchestrator/llm.py` (prompt + `_parse_decision`), `agents/graph.py`, `agents/stub_llm.py`, `api/main.py: GET /agents/{key}/thoughts`, `frontend/src/App.tsx` |
 | Requests & events panel | Open requests with requester role names, today's events | `frontend/src/App.tsx` |
 | Town data panel | Prices with markup vs wholesale (gouging check), all properties (owner/tenant/rent/condition/for-sale), ledger feed, full metrics JSON | `frontend/src/App.tsx`, `frontend/src/api.ts: fetchViews` |
 | Ending banner | Shows the collapse/survival label from `/state` | `frontend/src/App.tsx`, `world/snapshot.py: ending_label` |
@@ -141,7 +142,7 @@ routes each one. No action returns `not_implemented` any more
 | Feature | Implementation | Files |
 |---|---|---|
 | Shared contracts | Pydantic shapes: `Observation`, `Action` (20 action types), `ToolResult`, error codes, snapshots, metrics. Money is always whole cents | `contracts/schemas.py` |
-| Test suite | 378 tests collected across engine, agents, orchestrator, MCP and API (last full run: 377 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
+| Test suite | 379 tests collected across engine, agents, orchestrator, MCP and API (last full run: 378 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
 | Frontend build | `cd frontend && npm run build` (TypeScript + Vite; Three.js chunk-size warning is expected) | `frontend/package.json` |
 
 ## 10. Known limits (from the code, not assumptions)

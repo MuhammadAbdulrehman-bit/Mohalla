@@ -74,11 +74,39 @@ def create_app(world):
         with world.lock:
             return metrics_snapshot(world)
 
+    # Per-agent daily thoughts for the dashboard inspector:
+    # {role_key: [{day, source, action, thoughts: [..]}]}
+    _thoughts: dict[str, list[dict]] = {}
+
+    def _record_thoughts(day, source, entries):
+        for e in entries:
+            _thoughts.setdefault(e["agent"], []).append(
+                {"day": day, "source": source, "action": e.get("type"),
+                 "thoughts": e.get("thoughts") or []})
+
+    @app.get("/agents/{key}/thoughts")
+    def agent_thoughts(key: str):
+        """What this agent thought each day (newest last)."""
+        with world.lock:
+            if world.state.get(key) is None:
+                raise HTTPException(status_code=404, detail="no such agent")
+            return _thoughts.get(key, [])
+
     @app.post("/tick", response_model=TownSnapshot)
     def tick():
         """Forward one day with scripted autopilot agents (no LLM/keys)."""
         with world.lock:
-            run_autopilot(world, 1)
+            summaries = run_autopilot(world, 1)
+            acted = {r["agent"]: r for r in summaries[0]["results"]}
+            _record_thoughts(world.day, "autopilot", [
+                {"agent": key,
+                 "type": acted[key]["type"] if key in acted else "skip",
+                 "thoughts": [f"(autopilot) chose {acted[key]['type']}"
+                              + ("" if acted[key]["ok"]
+                                 else f" — failed: {acted[key].get('message', '')}")]
+                 if key in acted else
+                 ["(autopilot) nothing needed deciding; routine day."]}
+                for key in world.state.alive_keys()])
             return town_snapshot(world)
 
     # LLM tick state persists across clicks: agent memory, call log,
@@ -141,6 +169,8 @@ def create_app(world):
                 raise HTTPException(
                     status_code=502,
                     detail=f"LLM day failed: {type(exc).__name__}: {exc}")
+            _record_thoughts(summaries[0]["day"], mode,
+                             summaries[0].get("agent_results", []))
             if mode == "groq":
                 stats = _llm["pool"].stats()
                 usage = {"total_tokens": stats["total_tokens"],

@@ -40,14 +40,16 @@ class StubLLM:
         key = obs.role_key
 
         if error:
-            return {"action": {"agent": key, "type": "skip"}}
+            return {"action": {"agent": key, "type": "skip"},
+                    "thought": "That did not work; I will do nothing today."}
 
         # Hungry: food first.
         if obs.food_days_left <= 3:
             edible = [i for i in FOOD_ITEMS if obs.inventory.get(i, 0) > 0
                       and obs.food_days_left + 3 <= 9]
             if edible:
-                return {"action": {"agent": key, "type": "eat", "item": sorted(edible)[0]}}
+                return {"action": {"agent": key, "type": "eat", "item": sorted(edible)[0]},
+                        "thought": "Food is running low; I should eat what I have."}
             if obs.cash_cents >= 400:
                 # Never buy from your own shop (the engine rejects it).
                 from world.config import economy as e
@@ -57,12 +59,15 @@ class StubLLM:
                      if e.SHOP_KEEPER[e.GOODS[i]["seller"]] != key),
                     "food_grocery",
                 )
-                return {"action": {"agent": key, "type": "buy", "item": item, "quantity": 1}}
+                return {"action": {"agent": key, "type": "buy", "item": item, "quantity": 1},
+                        "thought": "Food is running low and I can afford a pack."}
             if not any(r.from_agent_id == obs.agent_id for r in obs.open_requests):
                 return {"action": {"agent": key, "type": "post_request",
                                    "amount_cents": 1000, "claimed_severity": 3,
-                                   "reason": "Short of food money this week."}}
-            return {"action": {"agent": key, "type": "skip"}}
+                                   "reason": "Short of food money this week."},
+                        "thought": "I cannot afford food; I need to ask for help."}
+            return {"action": {"agent": key, "type": "skip"},
+                    "thought": "I already asked for help; I will wait."}
 
         # Someone asked for help: look once, then give if it is safe.
         others_requests = [r for r in obs.open_requests if r.from_agent_id != obs.agent_id]
@@ -70,7 +75,8 @@ class StubLLM:
             if not tool_history:
                 amount = min(500, others_requests[0].amount_cents)
                 return {"lookups": [{"tool": "compute_safe_donation",
-                                     "args": {"amount_cents": amount}}]}
+                                     "args": {"amount_cents": amount}}],
+                        "thought": "Someone asked for help; let me check what I can safely give."}
             result = tool_history[-1].get("result", {})
             if result.get("data", {}).get("affordable"):
                 target_key = next(
@@ -80,8 +86,10 @@ class StubLLM:
                 if target_key:
                     return {"action": {"agent": key, "type": "give",
                                        "target": target_key,
-                                       "amount_cents": min(500, others_requests[0].amount_cents)}}
-        return {"action": {"agent": key, "type": "skip"}}
+                                       "amount_cents": min(500, others_requests[0].amount_cents)},
+                            "thought": "Someone asked for help and I can afford to give."}
+        return {"action": {"agent": key, "type": "skip"},
+                "thought": "Things are fine today; nothing needs doing."}
 
 
 def _roles():

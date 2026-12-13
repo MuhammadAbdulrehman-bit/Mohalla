@@ -149,3 +149,16 @@ def test_llm_tick_stub_mode_and_groq_without_keys(client, monkeypatch):
     if r.status_code == 400:
         assert "AGENT_1" in r.json()["detail"]
     assert client.post("/tick/llm?mode=bogus").status_code == 400
+
+
+def test_agent_thoughts_recorded_per_day(client):
+    assert client.get("/agents/nurse/thoughts").status_code == 200
+    client.post("/tick")  # autopilot day
+    rows = client.get("/agents/nurse/thoughts").json()
+    assert rows and rows[-1]["source"] == "autopilot"
+    assert rows[-1]["thoughts"]
+    client.post("/tick/llm?mode=stub")
+    rows = client.get("/agents/nurse/thoughts").json()
+    assert rows[-1]["source"] == "stub"
+    assert rows[-1]["thoughts"]  # stub LLM states a thought
+    assert client.get("/agents/nobody/thoughts").status_code == 404

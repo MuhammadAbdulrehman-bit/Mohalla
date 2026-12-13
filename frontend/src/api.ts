@@ -101,3 +101,10 @@ export async function fetchHistory(roleKey: string) {
   return get<{ day: number; kind: string; text: string }[]>(
     `/agents/${roleKey}/history`);
 }
+
+export interface ThoughtDay {
+  day: number; source: string; action: string | null; thoughts: string[];
+}
+export async function fetchThoughts(roleKey: string) {
+  return get<ThoughtDay[]>(`/agents/${roleKey}/thoughts`);
+}

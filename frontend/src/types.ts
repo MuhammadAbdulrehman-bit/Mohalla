@@ -12,6 +12,7 @@ export interface AgentSnapshot {
   job_status: string;
   home_type: string;
   properties_owned: number;
+  weekly_income_cents: number;
   persona_tag: string;
 }
 
