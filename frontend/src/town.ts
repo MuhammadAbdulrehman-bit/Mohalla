@@ -47,6 +47,9 @@ interface Figure {
   anchor: THREE.Vector3;
   phase: number;
   roleKey: string;
+  bodyMat: THREE.MeshStandardMaterial;
+  headMat: THREE.MeshStandardMaterial;
+  baseColor: number;
 }
 
 export class Town {
@@ -62,9 +65,15 @@ export class Town {
   private raf = 0;
   private clock = new THREE.Clock();
   private onPick: (pick: Pick) => void;
+  private onClock?: (hhmm: string) => void;
+  private sun!: THREE.DirectionalLight;
+  private hemi!: THREE.HemisphereLight;
+  private phase = 0.3; // visual day/night cycle, like Mohalla_new_UI.html
 
-  constructor(canvas: HTMLCanvasElement, onPick: (pick: Pick) => void) {
+  constructor(canvas: HTMLCanvasElement, onPick: (pick: Pick) => void,
+              onClock?: (hhmm: string) => void) {
     this.onPick = onPick;
+    this.onClock = onClock;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.5, 400);
@@ -75,12 +84,13 @@ export class Town {
     this.controls.maxDistance = 160;
     this.scene.background = new THREE.Color(0x9fd2ff);
 
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(50, 80, 30);
-    sun.castShadow = true;
-    Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, far: 260 });
-    sun.shadow.mapSize.set(2048, 2048);
-    this.scene.add(sun, new THREE.HemisphereLight(0xcfe4ff, 0x4d6140, 0.9));
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.sun.position.set(50, 80, 30);
+    this.sun.castShadow = true;
+    Object.assign(this.sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, far: 260 });
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.hemi = new THREE.HemisphereLight(0xcfe4ff, 0x4d6140, 0.9);
+    this.scene.add(this.sun, this.hemi);
 
     this.buildTown();
     this.ring = new THREE.Mesh(
@@ -262,12 +272,13 @@ export class Town {
       let fig = this.figures.get(agent.role_key);
       if (!fig) {
         const g = new THREE.Group();
+        const bodyMat = this.mat(GROUP_COLORS[groupOf(agent.role_key)]);
         const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.34, 0.42, 1.1, 10),
-          this.mat(GROUP_COLORS[groupOf(agent.role_key)]),
+          new THREE.CylinderGeometry(0.34, 0.42, 1.1, 10), bodyMat,
         );
         body.position.y = 0.55;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), this.mat(0xf0c8a0));
+        const headMat = this.mat(0xf0c8a0);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), headMat);
         head.position.y = 1.4;
         body.castShadow = head.castShadow = true;
         body.userData.pick = head.userData.pick =
@@ -276,7 +287,9 @@ export class Town {
         if (agent.role_key.startsWith("landlord")) g.scale.setScalar(1.25);
         this.scene.add(g);
         this.pickables.push(body, head);
-        fig = { group: g, anchor: new THREE.Vector3(), phase: i * 1.7, roleKey: agent.role_key };
+        fig = { group: g, anchor: new THREE.Vector3(), phase: i * 1.7,
+                roleKey: agent.role_key, bodyMat, headMat,
+                baseColor: GROUP_COLORS[groupOf(agent.role_key)] };
         this.figures.set(agent.role_key, fig);
       }
       const door = this.buildings.get(WORKPLACE[agent.role_key] ?? "");
@@ -285,6 +298,8 @@ export class Town {
       fig.anchor.x += jitter;
       fig.anchor.z += ((i * 53) % 5 - 2) * 0.7;
       fig.group.visible = agent.status === "alive" || agent.status === "arrested";
+      fig.bodyMat.emissive.set(agent.is_ill ? 0x1d7a2c : 0x000000);
+      fig.headMat.color.set(agent.patience <= 25 ? 0xd9605a : 0xf0c8a0);
       fig.group.position.copy(fig.anchor);
     });
     for (const [key, fig] of this.figures) {
@@ -313,6 +328,19 @@ export class Town {
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const t = this.clock.getElapsedTime();
+    // Day/night cycle (visual only, 24s per cycle like the design file).
+    this.phase = (this.phase + 0.0007) % 1;
+    const a = 2 * Math.PI * (this.phase - 0.25);
+    const sh = Math.sin(a);
+    const dl = Math.max(0, Math.min(1, (sh + 0.25) / 0.6));
+    this.sun.position.set(55 * Math.cos(a), 10 + 50 * Math.max(sh, 0.1), 28);
+    this.sun.intensity = 0.25 + Math.max(sh, 0) * 1.5;
+    this.hemi.intensity = 0.25 + 0.65 * dl;
+    this.scene.background = new THREE.Color(0x0b1224).lerp(new THREE.Color(0x9fd2ff), dl);
+    if (this.onClock && Math.floor(t * 2) !== Math.floor((t - 0.016) * 2)) {
+      const hh = this.phase * 24;
+      this.onClock(`${String(Math.floor(hh)).padStart(2, "0")}:${String(Math.floor((hh % 1) * 60)).padStart(2, "0")}`);
+    }
     // Gentle idle wander around each agent's workplace anchor. Visual
     // only — positions are not simulation state.
     for (const fig of this.figures.values()) {

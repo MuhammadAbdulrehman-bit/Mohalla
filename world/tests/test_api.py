@@ -133,3 +133,32 @@ def test_inject_disasters_through_the_api(client):
     assert r.status_code == 400
     assert "no boss" in r.json()["detail"]
     assert client.post("/inject", json={"type": "meteor"}).status_code == 400
+
+def test_llm_tick_stub_mode_and_groq_without_keys(client, monkeypatch):
+    r = client.post("/tick/llm?mode=stub")
+    assert r.status_code == 200
+    assert r.json()["summary"]["money_ok"] is True
+    for i in range(1, 21):
+        monkeypatch.delenv(f"AGENT_{i}", raising=False)
+    for name in ("GROQ_API_KEY", "GROQ_API_KEY_1", "GROQ_ACCOUNT_1_KEYS"):
+        monkeypatch.delenv(name, raising=False)
+    r = client.post("/tick/llm?mode=groq")
+    # Either keys exist in this machine's .env (then it would run) or a
+    # clear 400 explains the .env setup. Never a crash.
+    assert r.status_code in (200, 400)
+    if r.status_code == 400:
+        assert "AGENT_1" in r.json()["detail"]
+    assert client.post("/tick/llm?mode=bogus").status_code == 400
+
+
+def test_agent_thoughts_recorded_per_day(client):
+    assert client.get("/agents/nurse/thoughts").status_code == 200
+    client.post("/tick")  # autopilot day
+    rows = client.get("/agents/nurse/thoughts").json()
+    assert rows and rows[-1]["source"] == "autopilot"
+    assert rows[-1]["thoughts"]
+    client.post("/tick/llm?mode=stub")
+    rows = client.get("/agents/nurse/thoughts").json()
+    assert rows[-1]["source"] == "stub"
+    assert rows[-1]["thoughts"]  # stub LLM states a thought
+    assert client.get("/agents/nobody/thoughts").status_code == 404

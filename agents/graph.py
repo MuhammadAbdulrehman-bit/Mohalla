@@ -58,6 +58,7 @@ class AgentState(TypedDict, total=False):
     decision_source: str
     decision_source_reason: str | None
     llm_calls: int
+    thoughts: list
     route: str
     # Keys the world graph merges back (reducers live in the parent state).
     actions: dict
@@ -94,6 +95,8 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                 "agent_results": [{"agent": role_key, "type": final["type"],
                                    "source": "default",
                                    "source_reason": "no_decision_needed",
+                                   "thoughts": ["Nothing needs deciding today; "
+                                                "following my routine."],
                                    "llm_calls": 0}],
                 "route": "reflect",
             }
@@ -131,6 +134,9 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                         tokens=usage.get("tokens", 0), key_id=usage.get("key_id"),
                         model=usage.get("model"))
         llm_calls = state.get("llm_calls", 0) + 1
+        thoughts = list(state.get("thoughts", []))
+        if isinstance(decision, dict) and decision.get("thought"):
+            thoughts.append(str(decision["thought"])[:280])
         lookups = decision.get("lookups") if isinstance(decision, dict) else None
         action = decision.get("action") if isinstance(decision, dict) else None
         if lookups:
@@ -148,7 +154,7 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                     args = {}
                 return {"candidate_action": {"type": action_entry["tool"], **args},
                         "decision_source": "llm", "decision_source_reason": None,
-                        "llm_calls": llm_calls, "route": "validator"}
+                        "llm_calls": llm_calls, "thoughts": thoughts, "route": "validator"}
             used = state.get("lookups_used", 0)
             rounds = state.get("rounds_used", 0)
             if rounds >= MAX_LOOKUP_ROUNDS or used + len(lookups) > MAX_LOOKUPS_PER_DAY:
@@ -158,7 +164,7 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                     "decision_source_reason": "lookup_limit_reached",
                     "validation_error": "look-up limit reached (3 rounds / 6 calls)",
                     "pending_lookups": [],
-                    "llm_calls": llm_calls,
+                    "llm_calls": llm_calls, "thoughts": thoughts,
                     "route": "validator",
                 }
             offered = tools_for_observation(obs)
@@ -169,14 +175,14 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
                     "decision_source": "default",
                     "decision_source_reason": "no_offered_lookups",
                     "pending_lookups": [],
-                    "llm_calls": llm_calls,
+                    "llm_calls": llm_calls, "thoughts": thoughts,
                     "route": "validator",
                 }
-            return {"pending_lookups": kept, "llm_calls": llm_calls, "route": "tools"}
+            return {"pending_lookups": kept, "llm_calls": llm_calls, "thoughts": thoughts, "route": "tools"}
         if action:
             return {"candidate_action": action,
                     "decision_source": "llm", "decision_source_reason": None,
-                    "llm_calls": llm_calls, "route": "validator"}
+                    "llm_calls": llm_calls, "thoughts": thoughts, "route": "validator"}
         # No action and no look-ups (parse failure / empty reply): the
         # default routine decides, and the log must say so.
         return {
@@ -258,6 +264,7 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
             "decision_source_reason": reason,
             "agent_results": [{"agent": role_key, "type": final["type"],
                                "source": source, "source_reason": reason,
+                               "thoughts": state.get("thoughts", []),
                                "llm_calls": state.get("llm_calls", 0)}],
             "route": "reflect",
         }
@@ -269,6 +276,8 @@ def build_agent_graph(adapter, llm, memory: MemoryStore | None = None,
         note = f"Day {obs.day}: did {final.get('type', 'nothing')}"
         if changed:
             note += f". {changed}"
+        if state.get("thoughts"):
+            note += f". Thought: {state['thoughts'][-1]}"
         if state.get("tool_history"):
             tools_used = ", ".join(sorted({h['tool'] for h in state['tool_history']}))
             note += f". Looked up: {tools_used}."

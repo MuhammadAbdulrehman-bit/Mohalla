@@ -40,6 +40,7 @@ def agent_snapshot(world, key):
         job_status=agent["job_status"],
         home_type=home["kind"] if home else "homeless",
         properties_owned=owned,
+        weekly_income_cents=e.weekly_from_monthly(role.get('monthly_wage', 0)),
     )
 
 
