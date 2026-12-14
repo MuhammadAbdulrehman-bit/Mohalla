@@ -179,3 +179,18 @@ routes each one. No action returns `not_implemented` any more
 - Greed news: public `greed` feed events for price hikes 50%+ over
   wholesale, rent hikes, evictions, caught theft (uncaught stays anonymous).
 - Feed groups duplicate private events with xN counts.
+
+## Design v3 (14 Dec 2026, Muhammad's HTML)
+- Warm plum theme, Fraunces display font, star pattern, gradient brand,
+  glass header, map vignette.
+- Collapsible feed/overview panels (dock toggles, [ ] keys, F for both,
+  remembered in localStorage); map resizes with the grid.
+- Agents tab is a 3D flip-card deck: body-scan SVG (heartbeat/ECG by
+  wellness, head heat + steam by patience, stomach glow by hunger,
+  coin stack + runway by cash), flag tags (Ill/Starving/Weak/Angry/
+  No job/Broke), latest thought, Details flip with stats + thought
+  history, On map, dots/arrows/swipe/arrow keys, group filter, sorts
+  (attention/default/wellness/patience/cash). Hunger is derived from
+  food_days_left; runway = cash / (grocery price + rent share).
+- Deaths tab: tombstone art for deaths (cause incl. starvation),
+  suitcase art for exodus, separate Left town section.
