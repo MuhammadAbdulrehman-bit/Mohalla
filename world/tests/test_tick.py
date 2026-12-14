@@ -30,6 +30,8 @@ def test_a_day_advances_the_calendar_and_runs_the_morning():
 
 def test_payday_pays_wages_and_rent_on_day_seven():
     world = World(seed=1)
+    with world.db:  # fed town: this test is about payday, not starvation
+        world.db.execute("UPDATE agents SET food_days_left = 9")
     for _ in range(7):
         assert run_day(world, [])["money_ok"]
     assert world.ledger.balance("doctor") == (

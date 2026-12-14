@@ -13,6 +13,7 @@ export interface AgentSnapshot {
   home_type: string;
   properties_owned: number;
   weekly_income_cents: number;
+  cause_of_exit: string | null;
   persona_tag: string;
 }
 

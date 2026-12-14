@@ -34,6 +34,8 @@ def test_hunger_line_appears_when_food_runs_out():
 
 def test_payday_rent_line():
     world = World(seed=1)
+    with world.db:  # fed town: this test is about payday, not starvation
+        world.db.execute("UPDATE agents SET food_days_left = 9")
     for _ in range(7):
         begin_day(world)
     lines = build_observation(world, "nurse").what_changed

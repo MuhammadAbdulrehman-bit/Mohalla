@@ -240,7 +240,15 @@ VIOLENCE_FINE_CENTS = dollars(25)
 EXODUS_HOMELESS_DAYS = 7                # homeless this long + no food money = leaves
 
 # ---------- Endings ----------
-MIN_AGENTS_BEFORE_COLLAPSE = 5          # PLACEHOLDER: the run ends below this
+MIN_AGENTS_BEFORE_COLLAPSE = 10         # PLACEHOLDER: collapse below half the town
+STARVATION_DEATH_RISK_PER_DAY = 0.10    # PLACEHOLDER: x consecutive starving days past day 1, cap below
+STARVATION_DEATH_RISK_CAP = 0.60        # PLACEHOLDER
+ILLNESS_DEATH_RISK_ESCALATION = 0.015   # PLACEHOLDER: added per extra day ill
+ILLNESS_DEATH_RISK_CAP = 0.25           # PLACEHOLDER
+ILLNESS_LOW_WELLNESS_BONUS = 0.03       # PLACEHOLDER: wellness under 25
+ILLNESS_HUNGER_BONUS = 0.03             # PLACEHOLDER: ill and out of food
+IMMUNITY_DAYS_AFTER_RECOVERY = 7        # PLACEHOLDER: cannot be reinfected this long
+GREED_MARKUP_ALERT = 0.50               # PLACEHOLDER: price 50%+ over wholesale = greed news
 
 # ---------- Ledger ----------
 SOURCE_STARTING_CENTS = dollars(1_000_000)   # PLACEHOLDER: the pool that pays wages and allowances

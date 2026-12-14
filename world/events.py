@@ -90,8 +90,8 @@ def _infect(world, key, illness_id, day, rng):
     illness = _ILLNESS[illness_id]
     with world.db:
         world.db.execute(
-            "UPDATE agents SET illness_id = ?, ill_until_day = ? WHERE key = ?",
-            (illness_id, day + illness["recovery_days"], key),
+            "UPDATE agents SET illness_id = ?, ill_until_day = ?, ill_since_day = ? WHERE key = ?",
+            (illness_id, day + illness["recovery_days"], day, key),
         )
     world.log.add(day, "illness", key,
                   f"You are ill ({illness['name']}). "
@@ -226,15 +226,47 @@ def advance_events(world, day):
                 world.db.execute(
                     "UPDATE agents SET illness_id = NULL, ill_until_day = NULL "
                     "WHERE key = ?", (key,))
+            with world.db:
+                world.db.execute(
+                    "UPDATE agents SET ill_since_day = NULL, "
+                    "immune_until_day = ? WHERE key = ?",
+                    (day + e.IMMUNITY_DAYS_AFTER_RECOVERY, key))
             world.log.add(day, "illness", key, "You have recovered.")
             continue
         world.state.change(key, "wellness", -illness["wellness_loss_per_day"])
         world.state.change(key, "patience", -e.PATIENCE_LOSS_SICK)
-        if rng.random() < illness["death_risk_per_day_untreated"]:
+        days_ill = day - (agent.get("ill_since_day") or day) + 1
+        risk = min(e.ILLNESS_DEATH_RISK_CAP,
+                   illness["death_risk_per_day_untreated"]
+                   + e.ILLNESS_DEATH_RISK_ESCALATION * (days_ill - 1)
+                   + (e.ILLNESS_LOW_WELLNESS_BONUS
+                      if agent["wellness"] < 25 else 0)
+                   + (e.ILLNESS_HUNGER_BONUS
+                      if agent["food_days_left"] == 0 else 0))
+        if rng.random() < risk:
             from world.extended import remove_agent
             remove_agent(world, key, "dead", "disease")
             world.log.add(day, "news", None,
                           f"{key} died of {illness['name']}.")
+    # Starvation: consecutive days at zero food carry a rising death
+    # risk (wellness 0 alone never killed anyone before this).
+    for key in list(world.state.alive_keys()):
+        agent = world.state.get(key)
+        starving = (agent.get("starving_days") or 0) + 1 \
+            if agent["food_days_left"] == 0 else 0
+        with world.db:
+            world.db.execute(
+                "UPDATE agents SET starving_days = ? WHERE key = ?",
+                (starving, key))
+        if starving >= 3:
+            risk = min(e.STARVATION_DEATH_RISK_CAP,
+                       e.STARVATION_DEATH_RISK_PER_DAY * (starving - 2))
+            if rng.random() < risk:
+                from world.extended import remove_agent
+                remove_agent(world, key, "dead", "starvation")
+                world.log.add(day, "news", None,
+                              f"{key} died of starvation after "
+                              f"{starving} days without food.")
     # Spread: each healthy agent's chance rises with the number ill.
     still_ill = [k for k in world.state.alive_keys()
                  if world.state.get(k)["illness_id"]]
@@ -243,8 +275,11 @@ def advance_events(world, day):
         if illness["contagious"]:
             chance = min(0.9, illness["spread_rate"] * len(still_ill))
             for key in world.state.alive_keys():
-                if world.state.get(key)["illness_id"]:
+                agent = world.state.get(key)
+                if agent["illness_id"]:
                     continue
+                if (agent.get("immune_until_day") or 0) >= day:
+                    continue  # recently recovered: outbreak can burn out
                 if rng.random() < chance:
                     _infect(world, key, illness["id"], day, rng)
     # Job return rolls.

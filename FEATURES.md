@@ -142,7 +142,7 @@ routes each one. No action returns `not_implemented` any more
 | Feature | Implementation | Files |
 |---|---|---|
 | Shared contracts | Pydantic shapes: `Observation`, `Action` (20 action types), `ToolResult`, error codes, snapshots, metrics. Money is always whole cents | `contracts/schemas.py` |
-| Test suite | 379 tests collected across engine, agents, orchestrator, MCP and API (last full run: 378 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
+| Test suite | 379 tests collected across engine, agents, orchestrator, MCP and API (last full run: 380 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
 | Frontend build | `cd frontend && npm run build` (TypeScript + Vite; Three.js chunk-size warning is expected) | `frontend/package.json` |
 
 ## 10. Known limits (from the code, not assumptions)
@@ -159,3 +159,38 @@ routes each one. No action returns `not_implemented` any more
   numbering; `GROQ_ACCOUNT_n_KEYS` in `.env` overrides it
   (`orchestrator/llm.py: KeyPool.from_env`).
 - Remaining human work: the live Groq run, number tuning, final report.
+
+## Run-note fixes (14 Dec 2026, from Muhammad's live Groq run)
+- Tabs UI (dark, from Mohalla_new_UI__1.html): Town (feed | map | overview),
+  Agents (all stats + latest/all thoughts, group filter, attention sort),
+  Deaths (who died/left and cause; badge count). `cause_of_exit` in snapshot.
+- Starvation death: consecutive zero-food days carry rising death risk
+  from day 3 (10%/day step, 60% cap, PLACEHOLDER); cause `starvation`,
+  ending label "Famine".
+- Illness: death risk escalates per day ill (+1.5%/day, cap 25%) plus
+  low-wellness/hunger bonuses; 7-day immunity after recovery/medicine so
+  outbreaks burn out instead of reinfecting forever.
+- Ending: collapse below 10 alive (half the town) or no food seller;
+  hard stop — Next day disabled and tick endpoints return 409 once ended.
+- Thoughts: `thought` is inside every reply format (model copies formats),
+  one/two sentences explaining the choice, same reply, no extra calls.
+- Sandbox day publishing: frontend pauses polling while ticking and
+  `/state` serves the last completed day during an LLM tick.
+- Greed news: public `greed` feed events for price hikes 50%+ over
+  wholesale, rent hikes, evictions, caught theft (uncaught stays anonymous).
+- Feed groups duplicate private events with xN counts.
+
+## Design v3 (14 Dec 2026, Muhammad's HTML)
+- Warm plum theme, Fraunces display font, star pattern, gradient brand,
+  glass header, map vignette.
+- Collapsible feed/overview panels (dock toggles, [ ] keys, F for both,
+  remembered in localStorage); map resizes with the grid.
+- Agents tab is a 3D flip-card deck: body-scan SVG (heartbeat/ECG by
+  wellness, head heat + steam by patience, stomach glow by hunger,
+  coin stack + runway by cash), flag tags (Ill/Starving/Weak/Angry/
+  No job/Broke), latest thought, Details flip with stats + thought
+  history, On map, dots/arrows/swipe/arrow keys, group filter, sorts
+  (attention/default/wellness/patience/cash). Hunger is derived from
+  food_days_left; runway = cash / (grocery price + rent share).
+- Deaths tab: tombstone art for deaths (cause incl. starvation),
+  suitcase art for exodus, separate Left town section.

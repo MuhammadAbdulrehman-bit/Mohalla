@@ -115,8 +115,10 @@ export class Town {
     this.renderer.dispose();
   }
 
-  private resize = () => {
-    const w = window.innerWidth, h = window.innerHeight;
+  resize = () => {
+    const parent = this.renderer.domElement.parentElement;
+    const w = parent?.clientWidth || window.innerWidth;
+    const h = parent?.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.camera.aspect = w / h;
