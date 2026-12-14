@@ -626,7 +626,8 @@ export default function App() {
                     transform: `translateX(calc(-50% + ${o * 270}px)) translateZ(${-ao * 90}px) rotateY(${-o * 16}deg) scale(${1 - ao * .06})`,
                     opacity: ao > 2 ? 0 : 1 - ao * .22, zIndex: 20 - ao,
                     visibility: ao > 2 ? "hidden" : "visible" } as React.CSSProperties}
-                  onClick={() => { if (o !== 0) setCur(i); }}
+                  onClick={() => { if (o !== 0) setCur(i);
+                    else setFlipped(flipped === a.role_key ? null : a.role_key); }}
                   onPointerMove={(e) => {
                     if (o !== 0) return;
                     const r = e.currentTarget.getBoundingClientRect();
@@ -665,10 +666,11 @@ export default function App() {
                               (Groq/Stub for real thinking).</div>}
                       </div>
                       <div className="ft">
-                        <button onClick={(e) => { e.stopPropagation(); setFlipped(flipped === a.role_key ? null : a.role_key); }}>Details</button>
+                        <button onClick={(e) => { e.stopPropagation(); setFlipped(flipped === a.role_key ? null : a.role_key); }}>Details ↻ flip</button>
                         {a.status === "alive" && (
                           <button className="pri" onClick={(e) => {
                             e.stopPropagation(); setPick({ kind: "agent", roleKey: a.role_key }); setTab("town");
+                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 60);
                           }}>On map</button>)}
                       </div>
                     </div>
@@ -693,10 +695,11 @@ export default function App() {
                         </div>
                       ))}
                       <div className="ft">
-                        <button onClick={(e) => { e.stopPropagation(); setFlipped(null); }}>Back</button>
+                        <button onClick={(e) => { e.stopPropagation(); setFlipped(null); }}>Back ↻</button>
                         {a.status === "alive" && (
                           <button className="pri" onClick={(e) => {
                             e.stopPropagation(); setPick({ kind: "agent", roleKey: a.role_key }); setTab("town");
+                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 60);
                           }}>On map</button>)}
                       </div>
                     </div>

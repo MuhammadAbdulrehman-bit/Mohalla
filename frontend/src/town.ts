@@ -69,6 +69,7 @@ export class Town {
   private sun!: THREE.DirectionalLight;
   private hemi!: THREE.HemisphereLight;
   private phase = 0.3; // visual day/night cycle, like Mohalla_new_UI.html
+  private focusGoal: { target: THREE.Vector3; camera: THREE.Vector3 } | null = null;
 
   constructor(canvas: HTMLCanvasElement, onPick: (pick: Pick) => void,
               onClock?: (hhmm: string) => void) {
@@ -80,7 +81,7 @@ export class Town {
     this.camera.position.set(0, 62, 78);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.maxPolarAngle = Math.PI / 2.15;
-    this.controls.minDistance = 25;
+    this.controls.minDistance = 6;
     this.controls.maxDistance = 160;
     this.scene.background = new THREE.Color(0x9fd2ff);
 
@@ -309,6 +310,18 @@ export class Town {
     }
   }
 
+  /** Zoom the camera in on one agent (On map button). */
+  focusAgent(roleKey: string) {
+    const fig = this.figures.get(roleKey);
+    if (!fig) return;
+    const p = fig.group.position;
+    this.focusGoal = {
+      target: new THREE.Vector3(p.x, 1, p.z),
+      camera: new THREE.Vector3(p.x + 9, 11, p.z + 13),
+    };
+    this.select(roleKey);
+  }
+
   select(roleKey: string | null) {
     const fig = roleKey ? this.figures.get(roleKey) : undefined;
     this.ring.visible = !!fig;
@@ -357,6 +370,12 @@ export class Town {
                           f.group.position.z - this.ring.position.z) < 2.5,
       );
       if (sel) this.ring.position.set(sel.group.position.x, 0.12, sel.group.position.z);
+    }
+    if (this.focusGoal) {
+      this.controls.target.lerp(this.focusGoal.target, 0.07);
+      this.camera.position.lerp(this.focusGoal.camera, 0.07);
+      if (this.camera.position.distanceTo(this.focusGoal.camera) < 0.4)
+        this.focusGoal = null;
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
