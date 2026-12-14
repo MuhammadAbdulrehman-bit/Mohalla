@@ -649,9 +649,21 @@ export default function App() {
                           {a.status === "alive" && flag ? flag : statusOf(a)}</span>
                       </div>
                       <div className="stg"><Scan a={a} hunger={hungerOf(a)} run={runOf(a)} /></div>
-                      <div className="tho">“{latest?.thoughts.length
-                        ? latest.thoughts[latest.thoughts.length - 1]
-                        : "No thought recorded yet."}”</div>
+                      <div className="ministats">
+                        <span>Cash <b>{dollars(a.cash_cents)}</b></span>
+                        <span>Income <b>{incomeOf(a)}</b></span>
+                        <span>Food <b>{a.food_days_left}d</b></span>
+                        <span>Home <b>{a.home_type}</b></span>
+                        <span>Props <b>{a.properties_owned}</b></span>
+                        <span>Job <b>{a.job_status}</b></span>
+                      </div>
+                      <div className="tho">
+                        <small>💭 Thought{latest ? ` · day ${latest.day} · ${latest.source} · did ${latest.action ?? "—"}` : ""}</small>
+                        {latest?.thoughts.length
+                          ? latest.thoughts.map((t, j) => <div key={j}>“{t}”</div>)
+                          : <div className="m">No thought recorded yet — run a day first
+                              (Groq/Stub for real thinking).</div>}
+                      </div>
                       <div className="ft">
                         <button onClick={(e) => { e.stopPropagation(); setFlipped(flipped === a.role_key ? null : a.role_key); }}>Details</button>
                         {a.status === "alive" && (
