@@ -732,18 +732,18 @@ class GroqLLM:
         # Format of all five actions, shown equally with placeholder
         # values — no single worked example favouring one action.
         lines.append(
-            'Also include "thought": one short first-person sentence '
-            "saying what you are thinking today (shown in the dashboard "
-            "under your name).")
+            'Every reply must include "thought": one or two short '
+            "first-person sentences saying what you are thinking and "
+            "why you chose this, exactly as shown in the formats below.")
         lines.append(
             "Reply with JSON only, exactly one of:")
-        lines.append('  {"lookups": [{"tool": "<look-up name>", "args": {...}}, ...]}')
-        lines.append('  {"action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}')
-        lines.append('  {"action": {"type": "eat", "item": "<food item>"}}')
-        lines.append('  {"action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}')
-        lines.append('  {"action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}')
-        lines.append('  {"action": {"type": "post_request", "amount_cents": <whole cents>, "claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}')
-        lines.append('  {"action": {"type": "skip"}}')
+        lines.append('  {"thought": "<your thinking>", "lookups": [{"tool": "<look-up name>", "args": {...}}, ...]}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "eat", "item": "<food item>"}}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "post_request", "amount_cents": <whole cents>, "claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}')
+        lines.append('  {"thought": "<your thinking>", "action": {"type": "skip"}}')
         _formats = {
             "work": '{"type": "work"}',
             "repair": '{"type": "repair"}',
@@ -763,7 +763,7 @@ class GroqLLM:
         }
         for tool in action_tools:
             if tool in _formats:
-                lines.append('  {"action": ' + _formats[tool] + '}')
+                lines.append('  {"thought": "<your thinking>", "action": ' + _formats[tool] + '}')
         if tool_history:
             lines.append("")
             lines.append("Look-up results so far (JSON):")

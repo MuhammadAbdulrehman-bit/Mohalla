@@ -29,14 +29,18 @@ CREATE TABLE IF NOT EXISTS agents (
     ill_until_day  INTEGER,
     job_lockout_until_day INTEGER,
     arrested_until_day INTEGER,
-    homeless_days INTEGER NOT NULL DEFAULT 0
+    homeless_days INTEGER NOT NULL DEFAULT 0,
+    starving_days INTEGER NOT NULL DEFAULT 0,
+    ill_since_day INTEGER,
+    immune_until_day INTEGER
 );
 """
 
 _COLUMNS = ["id", "key", "status", "food_days_left", "wellness",
             "patience", "job_status", "cause_of_exit", "generosity",
             "illness_id", "ill_until_day", "job_lockout_until_day",
-            "arrested_until_day", "homeless_days"]
+            "arrested_until_day", "homeless_days", "starving_days",
+            "ill_since_day", "immune_until_day"]
 
 
 class AgentState:
@@ -58,7 +62,10 @@ class AgentState:
         for column, kind in (("illness_id", "TEXT"), ("ill_until_day", "INTEGER"),
                              ("job_lockout_until_day", "INTEGER"),
                              ("arrested_until_day", "INTEGER"),
-                             ("homeless_days", "INTEGER NOT NULL DEFAULT 0")):
+                             ("homeless_days", "INTEGER NOT NULL DEFAULT 0"),
+                             ("starving_days", "INTEGER NOT NULL DEFAULT 0"),
+                             ("ill_since_day", "INTEGER"),
+                             ("immune_until_day", "INTEGER")):
             if column not in columns:
                 with self.db:
                     self.db.execute(f"ALTER TABLE agents ADD COLUMN {column} {kind}")

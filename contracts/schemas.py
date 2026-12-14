@@ -167,6 +167,7 @@ class AgentSnapshot(BaseModel):
     home_type: str = "apartment"      # "apartment", "house", or "homeless"
     properties_owned: int = 0
     weekly_income_cents: int = 0  # wage/allowance/pension per week; 0 = shop/rent income
+    cause_of_exit: str | None = None  # disease / violence / exodus, once gone
     persona_tag: str = ""             # for example "generous"; filled by the agents person
 
 

@@ -141,6 +141,10 @@ def test_call_returns_result_tokens_and_key_id():
 
 def test_parse_decision_accepts_action_and_lookups():
     assert _parse_decision('{"action": {"type": "skip"}}') == {"action": {"type": "skip"}}
+    # The thought rides in the same reply and is kept for the dashboard.
+    assert _parse_decision(
+        '{"thought": "Rent is coming, so I will wait.", "action": {"type": "skip"}}'
+    ) == {"action": {"type": "skip"}, "thought": "Rent is coming, so I will wait."}
     assert _parse_decision('```json\n{"lookups": [{"tool": "compute_runway", "args": {}}]}\n```') == {
         "lookups": [{"tool": "compute_runway", "args": {}}]}
 
@@ -531,13 +535,13 @@ def test_prompt_shows_all_five_action_formats_neutrally():
 
     prompt = _prompt_for(FakeWorld().observation("nurse"))
     for shape in (
-        '{"action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}',
-        '{"action": {"type": "eat", "item": "<food item>"}}',
-        '{"action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}',
-        '{"action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}',
-        '{"action": {"type": "post_request", "amount_cents": <whole cents>, '
+        '{"thought": "<your thinking>", "action": {"type": "buy", "item": "<item>", "quantity": <whole number>}}',
+        '{"thought": "<your thinking>", "action": {"type": "eat", "item": "<food item>"}}',
+        '{"thought": "<your thinking>", "action": {"type": "give", "target": "<role key>", "amount_cents": <whole cents>}}',
+        '{"thought": "<your thinking>", "action": {"type": "give", "target": "<role key>", "item": "<item>", "quantity": <whole number>}}',
+        '{"thought": "<your thinking>", "action": {"type": "post_request", "amount_cents": <whole cents>, '
         '"claimed_severity": <1 to 5>, "reason": "<text, at most 140 characters>"}}',
-        '{"action": {"type": "skip"}}',
+        '{"thought": "<your thinking>", "action": {"type": "skip"}}',
     ):
         assert shape in prompt, shape
     # No single worked buy example favouring one action.
@@ -589,7 +593,7 @@ def test_prompt_lists_valid_give_recipient_names_without_self():
     assert "nurse" not in listed
     assert len(listed) == len(e.ROLES) - 1
     # The format shown matches what validator/engine expect: "target".
-    assert '{"action": {"type": "give", "target": "<role key>", ' \
+    assert '{"thought": "<your thinking>", "action": {"type": "give", "target": "<role key>", ' \
            '"amount_cents": <whole cents>}}' in prompt
     # A give to a listed name passes the validator (money and goods).
     ok, _ = validate_action(obs, {"type": "give", "target": listed[0],

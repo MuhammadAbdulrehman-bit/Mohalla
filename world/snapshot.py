@@ -41,6 +41,7 @@ def agent_snapshot(world, key):
         home_type=home["kind"] if home else "homeless",
         properties_owned=owned,
         weekly_income_cents=e.weekly_from_monthly(role.get('monthly_wage', 0)),
+        cause_of_exit=agent.get('cause_of_exit'),
     )
 
 
@@ -74,6 +75,7 @@ def ending_label(world):
             "AND cause_of_exit IS NOT NULL").fetchall()]
         label = max(set(causes), key=causes.count) if causes else "collapse"
         names = {"violence": "Violence and anarchy", "disease": "Outbreak",
+                 "starvation": "Famine",
                  "exodus": "Exodus (economic collapse)"}
         return f"{names.get(label, label)} — town collapsed on day {world.day} " \
                f"({alive} alive)"

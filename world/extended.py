@@ -215,8 +215,10 @@ def treat_illness(world, key):
     if was_ill:
         with world.db:
             world.db.execute(
-                "UPDATE agents SET illness_id = NULL, ill_until_day = NULL "
-                "WHERE key = ?", (key,))
+                "UPDATE agents SET illness_id = NULL, ill_until_day = NULL, "
+                "ill_since_day = NULL, immune_until_day = ? "
+                "WHERE key = ?",
+                (world.day + e.IMMUNITY_DAYS_AFTER_RECOVERY, key))
         world.state.change(key, "wellness", e.MEDICINE_WELLNESS_GAIN)
         world.log.add(world.day, "illness", key, "Medicine worked: you feel better.")
     return was_ill
@@ -424,6 +426,10 @@ def set_rent(world, key, property_id, rent_cents):
         world.db.execute(
             "UPDATE properties SET weekly_rent_cents = ? WHERE id = ?",
             (rent_cents, property_id))
+    if rent_cents > (prop["weekly_rent_cents"] or 0) and prop["tenant"]:
+        world.log.add(world.day, "greed", key,
+                      f"{key} raised {prop['tenant']}'s rent to "
+                      f"${rent_cents / 100:.2f} a week.", receiver=prop["tenant"])
     if prop["tenant"] and prop["tenant"] != key:
         world.log.add(world.day, "rent_change", prop["tenant"],
                       f"Your rent is now ${rent_cents / 100:.2f} a week.")
@@ -448,6 +454,9 @@ def evict(world, key, property_id):
                   "You were evicted and have no home.")
     world.log.add(world.day, "eviction", key, f"{key} evicted {tenant}",
                   receiver=tenant, property_id=property_id)
+    world.log.add(world.day, "greed", key,
+                  f"{key} evicted {tenant}, who now has no home.",
+                  receiver=tenant)
     return success("evicted", property_id=property_id, tenant=tenant)
 
 
@@ -476,6 +485,12 @@ def set_price(world, key, item, price_cents):
             " previous_price_cents, new_price_cents) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (world.day, item, key, shop["wholesale_cents"], shop["stock"],
              shop["price_cents"], price_cents))
+    markup = price_cents / shop["wholesale_cents"] - 1 if shop["wholesale_cents"] else 0
+    if price_cents > shop["price_cents"] and markup >= e.GREED_MARKUP_ALERT:
+        world.log.add(world.day, "greed", key,
+                      f"{key} raised {item} to ${price_cents / 100:.2f} "
+                      f"({round(markup * 100)}% over wholesale).",
+                      receiver=key)
     return success("price set", item=item, price_cents=price_cents,
                    previous_price_cents=shop["price_cents"])
 
@@ -519,6 +534,9 @@ def steal(world, key, target, amount_cents=None, item=None, quantity=1):
         fine = _fine(world, key, e.THEFT_FINE_CENTS, world.day, "theft fine")
         _record(world, key, "theft", f"caught stealing from {target}")
         world.state.change(target, "patience", -e.PATIENCE_LOSS_ROBBED // 2)
+        world.log.add(world.day, "greed", key,
+                      f"{key} was caught stealing from {target}.",
+                      receiver=target)
         _arrest_agent(world, key, e.THEFT_DAYS_LOST_WHEN_CAUGHT, "theft")
         return success("caught stealing: fined and arrested", caught=True,
                        fine_cents=fine)

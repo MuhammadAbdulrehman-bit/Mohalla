@@ -147,3 +147,47 @@ def test_tool_lists_role_and_state():
     assert "arrest" not in build_observation(w, "police_officer").available_tools
     extended.steal(w, "student", "doctor", amount_cents=100)
     assert "arrest" in build_observation(w, "police_officer").available_tools
+
+
+def test_starvation_and_escalating_illness_and_immunity():
+    from world.events import advance_events, inject_event
+    world = World(seed=3)
+    with world.db:
+        world.db.execute("UPDATE agents SET food_days_left = 0, starving_days = 6 "
+                         "WHERE key = 'landlord_1'")
+    advance_events(world, 1)  # 7th starving day: 50% risk, seeded
+    # risk exists and is recorded either way; force the lethal end:
+    with world.db:
+        world.db.execute("UPDATE agents SET food_days_left = 0, starving_days = 20 "
+                         "WHERE key = 'landlord_2'")
+    for day in range(2, 12):
+        advance_events(world, day)
+        if world.state.get("landlord_2")["status"] != "alive":
+            break
+    assert world.state.get("landlord_2")["cause_of_exit"] == "starvation"
+
+    world = World(seed=4)
+    inject_event(world, "outbreak", target="nurse")
+    assert world.state.get("nurse")["ill_since_day"] == 0
+    with world.db:  # recovered yesterday: immune, spread cannot reinfect
+        world.db.execute("UPDATE agents SET illness_id = NULL, ill_until_day = NULL, "
+                         "ill_since_day = NULL, immune_until_day = 99 WHERE key='nurse'")
+    inject_event(world, "outbreak", target="doctor")
+    for day in range(1, 6):
+        advance_events(world, day)
+    assert not world.state.get("nurse")["illness_id"]
+
+
+def test_greed_news_and_collapse_threshold():
+    from world.extended import set_price
+    from world.snapshot import ending_label
+    world = World(seed=5)
+    shop = world.market.get_shop("food_bread")
+    set_price(world, "bakery_owner", "food_bread", shop["wholesale_cents"] * 2)
+    kinds = [r[0] for r in world.db.execute(
+        "SELECT kind FROM events WHERE kind = 'greed'").fetchall()]
+    assert kinds == ["greed"]
+    with world.db:  # 9 alive = below half the town: collapse
+        world.db.execute("UPDATE agents SET status='dead', cause_of_exit='disease' "
+                         "WHERE rowid > 9")
+    assert "Outbreak" in ending_label(world)

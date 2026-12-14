@@ -39,8 +39,18 @@ def create_app(world):
         with world.lock:
             return {"ok": True, "day": world.day}
 
+    import threading as _threading
+    _llm_lock = _threading.Lock()
+
+    # Sandbox publishing: while an LLM day runs, /state serves the
+    # last completed day, so the dashboard never shows a half-applied
+    # day (morning effects before agents have acted).
+    _published: dict = {"snapshot": None}
+
     @app.get("/state", response_model=TownSnapshot)
     def state():
+        if _llm_lock.locked() and _published["snapshot"] is not None:
+            return _published["snapshot"]
         with world.lock:
             return town_snapshot(world)
 
@@ -96,6 +106,10 @@ def create_app(world):
     def tick():
         """Forward one day with scripted autopilot agents (no LLM/keys)."""
         with world.lock:
+            ending = town_snapshot(world).ending_label
+            if ending:
+                raise HTTPException(status_code=409,
+                                    detail=f"run has ended: {ending}")
             summaries = run_autopilot(world, 1)
             acted = {r["agent"]: r for r in summaries[0]["results"]}
             _record_thoughts(world.day, "autopilot", [
@@ -112,8 +126,6 @@ def create_app(world):
     # LLM tick state persists across clicks: agent memory, call log,
     # and the Groq key pool (daily budgets/pacing keep counting).
     _llm = {"memory": None, "logger": None, "pool": None}
-    import threading as _threading
-    _llm_lock = _threading.Lock()
 
     @app.post("/tick/llm")
     def tick_llm(mode: str = Query("groq")):
@@ -132,6 +144,12 @@ def create_app(world):
             raise HTTPException(status_code=409,
                                 detail="an LLM day is already running")
         try:
+            with world.lock:
+                _published["snapshot"] = town_snapshot(world)
+            if _published["snapshot"].ending_label:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"run has ended: {_published['snapshot'].ending_label}")
             from agents.adapter import RealWorldAdapter
             from agents.logging import CallLogger
             from agents.memory import MemoryStore
