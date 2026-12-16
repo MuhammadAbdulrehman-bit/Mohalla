@@ -142,22 +142,26 @@ def test_llm_tick_stub_mode_and_groq_without_keys(client, monkeypatch):
         monkeypatch.delenv(f"AGENT_{i}", raising=False)
     for name in ("GROQ_API_KEY", "GROQ_API_KEY_1", "GROQ_ACCOUNT_1_KEYS"):
         monkeypatch.delenv(name, raising=False)
+    # Never reload the developer's real .env in tests: that would run a
+    # real Groq day (slow, spends tokens, mutates the shared world).
+    monkeypatch.setattr("dotenv.find_dotenv", lambda **kw: "")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **kw: False)
     r = client.post("/tick/llm?mode=groq")
-    # Either keys exist in this machine's .env (then it would run) or a
-    # clear 400 explains the .env setup. Never a crash.
-    assert r.status_code in (200, 400)
-    if r.status_code == 400:
-        assert "AGENT_1" in r.json()["detail"]
+    assert r.status_code == 400
+    assert "AGENT_1" in r.json()["detail"]
     assert client.post("/tick/llm?mode=bogus").status_code == 400
 
 
-def test_agent_thoughts_recorded_per_day(client):
+def test_agent_thoughts_recorded_per_day():
+    # Fresh world: the shared module world has run many days by now and
+    # an earlier test infects the nurse, who may be dead by this point.
+    client = TestClient(create_app(World(seed=1)))
     assert client.get("/agents/nurse/thoughts").status_code == 200
-    client.post("/tick")  # autopilot day
+    assert client.post("/tick").status_code == 200  # autopilot day
     rows = client.get("/agents/nurse/thoughts").json()
     assert rows and rows[-1]["source"] == "autopilot"
     assert rows[-1]["thoughts"]
-    client.post("/tick/llm?mode=stub")
+    assert client.post("/tick/llm?mode=stub").status_code == 200
     rows = client.get("/agents/nurse/thoughts").json()
     assert rows[-1]["source"] == "stub"
     assert rows[-1]["thoughts"]  # stub LLM states a thought

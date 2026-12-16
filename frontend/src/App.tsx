@@ -670,7 +670,7 @@ export default function App() {
                         {a.status === "alive" && (
                           <button className="pri" onClick={(e) => {
                             e.stopPropagation(); setPick({ kind: "agent", roleKey: a.role_key }); setTab("town");
-                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 60);
+                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 250);
                           }}>On map</button>)}
                       </div>
                     </div>
@@ -699,7 +699,7 @@ export default function App() {
                         {a.status === "alive" && (
                           <button className="pri" onClick={(e) => {
                             e.stopPropagation(); setPick({ kind: "agent", roleKey: a.role_key }); setTab("town");
-                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 60);
+                            setTimeout(() => townRef.current?.focusAgent(a.role_key), 250);
                           }}>On map</button>)}
                       </div>
                     </div>

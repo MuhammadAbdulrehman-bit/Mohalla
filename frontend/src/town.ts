@@ -317,8 +317,11 @@ export class Town {
     const p = fig.group.position;
     this.focusGoal = {
       target: new THREE.Vector3(p.x, 1, p.z),
-      camera: new THREE.Vector3(p.x + 9, 11, p.z + 13),
+      camera: new THREE.Vector3(p.x, 13, p.z + 17),
     };
+    // Start moving immediately so the zoom is visible even if the
+    // Town tab was hidden when On map was clicked.
+    this.controls.target.copy(this.focusGoal.target);
     this.select(roleKey);
   }
 
