@@ -70,8 +70,11 @@ def create_app(world):
             return build_observation(world, key)
 
     @app.get("/events", response_model=list[WorldEvent])
-    def events(day: int | None = Query(None, ge=0)):
+    def events(day: int | None = Query(None, ge=0),
+               all_days: bool = Query(False, alias="all")):
         with world.lock:
+            if all_days:
+                return events_for(world, None)
             return events_for(world, world.day if day is None else day)
 
     @app.get("/requests", response_model=list[OpenRequest])

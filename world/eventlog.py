@@ -29,6 +29,17 @@ class EventLog:
             )
         return cur.lastrowid
 
+    def all(self):
+        """Every event so far, oldest first."""
+        rows = self.db.execute(
+            "SELECT id, day, kind, agent, text, data FROM events ORDER BY id"
+        ).fetchall()
+        return [
+            {"id": r[0], "day": r[1], "kind": r[2], "agent": r[3],
+             "text": r[4], "data": json.loads(r[5])}
+            for r in rows
+        ]
+
     def for_day(self, day):
         """All events of one day, in the order they happened."""
         rows = self.db.execute(

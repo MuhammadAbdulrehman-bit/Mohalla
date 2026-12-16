@@ -65,6 +65,12 @@ def test_events_can_be_read_by_day(client):
     assert all(ev["day"] == 7 for ev in client.get("/events").json())
 
 
+def test_events_all_days(client):
+    rows = client.get("/events", params={"all": "true"}).json()
+    assert rows and {r["day"] for r in rows} >= {1, 7}
+    assert [r["day"] for r in rows] == sorted(r["day"] for r in rows)
+
+
 def test_the_request_board_is_readable(client):
     assert isinstance(client.get("/requests").json(), list)
 

@@ -334,10 +334,29 @@ export default function App() {
         : sort === "pat" ? x.patience - y.patience
         : riskOf(y) - riskOf(x) || x.agent_id - y.agent_id));
   const curIdx = Math.max(0, Math.min(cur, shownAgents.length - 1));
+  const HIDDEN_KINDS = ["action_order", "day_end"];
+  const ALERT_KINDS = ["illness", "eviction", "homeless", "hungry", "robbed",
+    "attacked", "arrest", "greed", "death", "disaster"];
   const feedEvents = (data?.events ?? []).filter((e) =>
-    !feedFilter || (feedFilter === "bad"
-      ? ["illness", "eviction", "homeless", "hungry", "robbed", "attacked", "arrest", "greed"].includes(e.kind)
-      : ["news", "disaster", "aid", "request", "greed"].includes(e.kind)));
+    !HIDDEN_KINDS.includes(e.kind) &&
+    (!feedFilter || (feedFilter === "bad"
+      ? ALERT_KINDS.includes(e.kind)
+      : !ALERT_KINDS.includes(e.kind))));
+  // Log grouped by day, newest day first; duplicates collapsed per day.
+  const logDays = [...new Set(feedEvents.map((e) => e.day))].sort((a, b) => b - a)
+    .map((day) => {
+      const rows = new Map<string, { kind: string; text: string; n: number }>();
+      for (const e of feedEvents.filter((x) => x.day === day)) {
+        const who = e.agent_id
+          ? data?.state.agents.find((a) => a.agent_id === e.agent_id)?.role_key
+          : null;
+        const text = who && !e.text.includes(who) ? `${who}: ${e.text}` : e.text;
+        const k = `${e.kind}|${text}`;
+        const row = rows.get(k) ?? { kind: e.kind, text, n: 0 };
+        row.n += 1; rows.set(k, row);
+      }
+      return { day, rows: [...rows.values()].reverse() };
+    });
 
   return (
     <>
@@ -385,7 +404,7 @@ export default function App() {
         <aside className="col">
           <section className="card feed">
             <div className="ph">
-              <h3>Live feed <span>day {data?.state.day ?? "–"}</span></h3>
+              <h3>Logs <span>day {data?.state.day ?? "–"}</span></h3>
               <span>
                 {([["", "All"], ["ev", "Events"], ["bad", "Alerts"]] as const).map(([f, label]) => (
                   <button key={label} className="chip" aria-pressed={feedFilter === f}
@@ -394,24 +413,26 @@ export default function App() {
               </span>
             </div>
             <div className="scroll">
-              {(data?.requests.length ?? 0) > 0 && (
-                <div className="m">Open requests ({data!.requests.length})</div>
-              )}
-              {data?.requests.map((r) => (
-                <div className="lg ev" key={r.request_id}>
-                  <small>Day {r.day_posted}</small>
-                  {requesterName(r.from_agent_id)} asks {dollars(r.amount_cents)} (severity {r.claimed_severity}/5): {r.reason}
+              {(data?.requests.length ?? 0) > 0 && feedFilter !== "bad" && <>
+                <div className="dayhead">Open requests ({data!.requests.length})</div>
+                {data!.requests.map((r) => (
+                  <div className="lg ev" key={r.request_id}>
+                    {requesterName(r.from_agent_id)} asks {dollars(r.amount_cents)}
+                    {" "}(severity {r.claimed_severity}/5, day {r.day_posted}): {r.reason}
+                  </div>
+                ))}
+              </>}
+              {logDays.length === 0 && <div className="lg">Nothing logged yet. Run a day.</div>}
+              {logDays.map(({ day, rows }) => (
+                <div key={day}>
+                  <div className="dayhead">Day {day}</div>
+                  {rows.map((e, i) => (
+                    <div className={`lg ${ALERT_KINDS.includes(e.kind) ? "bad" : "ev"}`} key={i}>
+                      <small>{e.kind.replace(/_/g, " ")}</small>
+                      {e.text}{e.n > 1 ? ` ×${e.n}` : ""}
+                    </div>
+                  ))}
                 </div>
-              ))}
-              {feedEvents.length === 0 && <div className="lg">Nothing logged yet today.</div>}
-              {Object.entries(feedEvents.reduce<Record<string, { kind: string; text: string; n: number }>>(
-                (acc, e) => {
-                  const k = `${e.kind}|${e.text}`;
-                  acc[k] = acc[k] ?? { kind: e.kind, text: e.text, n: 0 };
-                  acc[k].n += 1;
-                  return acc;
-                }, {})).reverse().map(([k, e]) => (
-                <div className="lg" key={k}><small>{e.kind}</small>{e.text}{e.n > 1 ? ` ×${e.n}` : ""}</div>
               ))}
             </div>
           </section>

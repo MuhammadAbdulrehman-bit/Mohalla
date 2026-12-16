@@ -22,7 +22,7 @@ export async function fetchTown(): Promise<TownData> {
   const [state, requests, events, metrics] = await Promise.all([
     get<TownSnapshot>("/state"),
     get<OpenRequest[]>("/requests"),
-    get<WorldEvent[]>("/events"),
+    get<WorldEvent[]>("/events?all=true"),
     get<MetricsSnapshot>("/metrics"),
   ]);
   return { state, requests, events, metrics };

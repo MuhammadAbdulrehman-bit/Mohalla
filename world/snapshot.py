@@ -100,7 +100,7 @@ def events_for(world, day):
     return [
         WorldEvent(day=ev["day"], kind=ev["kind"], agent_id=_agent_id(ev["agent"]),
                    text=ev["text"], data=ev["data"])
-        for ev in world.log.for_day(day)
+        for ev in (world.log.all() if day is None else world.log.for_day(day))
     ]
 
 
