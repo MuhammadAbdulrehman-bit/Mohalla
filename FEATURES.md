@@ -1,8 +1,10 @@
 # Mohalla — Features and Implementation
 
-Every feature below was read from the code on branch `frontend/3d-town`
-(PR #28), not from the design document. Where the code has a limit, the
-limit is stated. File paths are repo-relative.
+Every feature below was read from the code, not from the design
+document. Where the code has a limit, the limit is stated. File paths
+are repo-relative. Updated 17 Dec 2026 on branch `frontend/3d-town`
+(head includes the grouped Logs panel); PRs #30/#31 are merged into
+`main`, the last few frontend/test commits are still on the branch.
 
 **Core rule (enforced in code):** the world is code, the agents are
 LLMs. An LLM only *proposes* one action per day; only the engine
@@ -11,6 +13,29 @@ through the ledger (`world/ledger.py: Ledger.transfer`), so total
 money is conserved and checked (`Ledger.money_check`).
 
 ---
+
+## Project directory
+
+```
+Mohalla/
+├── world/            Environment: engine, ledger, economy, disasters
+│   ├── config/       economy.py (all numbers), illnesses.json
+│   └── tests/        engine + API tests
+├── agents/           LLM agent graph, personas, tools, validator,
+│                     memory, stub LLM, fake world (+ tests/)
+├── orchestrator/     world graph, Groq LLM + key pool, CLI (+ tests/)
+├── mcp_server/       MCP server exposing the same tool layer (+ tests/)
+├── contracts/        shared Pydantic schemas (observation/action/…)
+├── api/              FastAPI dashboard API (main.py, serve.py)
+├── frontend/         React + TypeScript + Vite + Three.js dashboard
+│   └── src/          App.tsx, api.ts, town.ts, types.ts, styles.css
+├── experiments/      condition runner + scenario JSON files
+├── logs/             agent_calls.jsonl + saved run logs (gitignored)
+├── FEATURES.md       this document
+├── README.md / CHANGELOG.md
+├── requirements.txt  Python dependencies
+└── .env.example      Groq key template (real keys in .env, gitignored)
+```
 
 ## 1. World engine
 
@@ -70,7 +95,7 @@ routes each one. No action returns `not_implemented` any more
 | One injection entry point | `inject_event(world, type, target)` used by dashboard, API and experiment scripts; bad type/target raises a plain `ValueError` the API returns as HTTP 400 | `world/events.py: inject_event`, `api/main.py: POST /inject` |
 | Illness tiers | mild_cold / serious_flu / severe_pneumonia with spread, recovery, work-lost and death-risk numbers; medicine from the pharmacy treats the current illness | `world/config/illnesses.json`, `world/actions.py: buy_medicine`, `world/extended.py: treat_illness` |
 | Exodus | Homeless ≥7 days with less cash than the cheapest food pack → leaves town (`left_town`) | `world/events.py: advance_events` |
-| Endings | Collapse when <5 alive or no food seller alive, labelled by most common disappearance cause (violence/disease/exodus); survived label at day 21 | `world/snapshot.py: ending_label, town_snapshot` |
+| Endings | Collapse when <10 alive (half the town) or no food seller alive, labelled by most common disappearance cause (violence/disease/exodus); survived label at day 21 | `world/snapshot.py: ending_label, town_snapshot` |
 | Reputation ledger | Plain record counts: caught thefts, violence, loan defaults/repayments, arrests, aid given. No score, no ranking | `world/extended.py: reputation_of, _record`, `agents/adapter.py: reputation` |
 
 ## 4. Metrics
@@ -107,7 +132,7 @@ routes each one. No action returns `not_implemented` any more
 | Endpoint | What it does | Files |
 |---|---|---|
 | `GET /health`, `/state`, `/agents/{key}`, `/agents/{key}/observation` | Town snapshot, one agent, one agent's observation | `api/main.py`, `world/snapshot.py`, `world/observation.py` |
-| `GET /events`, `/requests`, `/metrics` | Day events, open request board, headline metrics | `api/main.py` |
+| `GET /events`, `/requests`, `/metrics` | Day events (`?all=true` = whole log, every day), open request board, headline metrics | `api/main.py`, `world/eventlog.py: EventLog.all` |
 | `GET /properties`, `/ledger`, `/metrics/full`, `/agents/{key}/history` | All properties, a day's money movements, full metrics, one agent's event history | `api/main.py`, `world/extended.py: list_properties`, `world/metrics.py: full_metrics` |
 | `POST /tick` | One day with scripted autopilot agents (no keys) | `api/main.py`, `world/autopilot.py` |
 | `POST /tick/llm?mode=groq\|stub` | One day with LLM agents deciding. Groq keys read from `.env` on the API machine only; memory/logger/key-pool persist across clicks; concurrent LLM day gets HTTP 409; missing keys get a clear HTTP 400 | `api/main.py`, `orchestrator/world_graph.py`, `orchestrator/llm.py` |
@@ -142,7 +167,7 @@ routes each one. No action returns `not_implemented` any more
 | Feature | Implementation | Files |
 |---|---|---|
 | Shared contracts | Pydantic shapes: `Observation`, `Action` (20 action types), `ToolResult`, error codes, snapshots, metrics. Money is always whole cents | `contracts/schemas.py` |
-| Test suite | 379 tests collected across engine, agents, orchestrator, MCP and API (last full run: 380 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
+| Test suite | 381 tests collected across engine, agents, orchestrator, MCP and API (last full run: 381 passed, 1 skipped). Gate: `python -m pytest -q` from repo root | `world/tests/`, `agents/tests/`, `orchestrator/tests/`, `mcp_server/tests/` |
 | Frontend build | `cd frontend && npm run build` (TypeScript + Vite; Three.js chunk-size warning is expected) | `frontend/package.json` |
 
 ## 10. Known limits (from the code, not assumptions)
@@ -194,3 +219,21 @@ routes each one. No action returns `not_implemented` any more
   food_days_left; runway = cash / (grocery price + rent share).
 - Deaths tab: tombstone art for deaths (cause incl. starvation),
   suitcase art for exodus, separate Left town section.
+
+## Card/log updates (14–17 Dec 2026)
+- Agent card front: stats strip (cash, income, food days, home,
+  properties, job) and a labelled thought box (day, source, action,
+  full thought text) under the body scan (`frontend/src/App.tsx`).
+- Details flip: the Details button or clicking the centre card flips
+  it to the detailed back (full stats + per-day thought history);
+  On map switches to Town, opens the inspector and zooms the camera
+  onto the agent figure (`frontend/src/town.ts: Town.focusAgent`).
+- Logs panel: the left panel shows the whole log grouped under
+  sticky DAY N headers, newest day first; internal `action_order` /
+  `day_end` events are hidden, duplicates collapse with xN, private
+  lines are prefixed with the agent's role name, alerts are red.
+  Backed by `GET /events?all=true` (`api/main.py`,
+  `world/eventlog.py`, `frontend/src/api.ts: fetchTown`).
+- Test isolation: the thoughts API test uses a fresh world and the
+  Groq-without-keys test blocks `.env` reloading, so the suite never
+  runs a real Groq day or spends tokens (`world/tests/test_api.py`).
