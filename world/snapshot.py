@@ -79,7 +79,9 @@ def ending_label(world):
                  "exodus": "Exodus (economic collapse)"}
         return f"{names.get(label, label)} — town collapsed on day {world.day} " \
                f"({alive} alive)"
-    if world.day >= e.DEFAULT_MAX_DAYS:
+    import os
+    max_days = int(os.environ.get("MOHALLA_MAX_DAYS", e.DEFAULT_MAX_DAYS))
+    if world.day >= max_days:
         return f"Survived to day {world.day}"
     return None
 

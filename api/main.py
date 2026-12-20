@@ -27,7 +27,26 @@ from world.world import World
 DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
+def _record_stats_row(world, mode, run_id):
+    """Append today's distribution-shape row to the stats CSV
+    (logs/stats_dashboard.csv, override MOHALLA_STATS_CSV), so a live
+    dashboard run - Groq included - is comparable with the repeated
+    autopilot/stub baselines from experiments.stats. Recording never
+    breaks a tick."""
+    try:
+        import os
+        from experiments.stats import append_row, day_row
+        if world.day <= 45:
+            append_row(os.environ.get("MOHALLA_STATS_CSV",
+                                      "logs/stats_dashboard.csv"),
+                       day_row(world, mode, run_id, getattr(world, "seed", ""), 45))
+    except Exception:
+        pass
+
+
 def create_app(world):
+    import datetime as _dt
+    _stats_run_id = "dashboard-" + _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     app = FastAPI(title="Mohalla API")
     app.add_middleware(
         CORSMiddleware, allow_origins=DASHBOARD_ORIGINS,
@@ -124,6 +143,7 @@ def create_app(world):
                  if key in acted else
                  ["(autopilot) nothing needed deciding; routine day."]}
                 for key in world.state.alive_keys()])
+            _record_stats_row(world, "autopilot", _stats_run_id)
             return town_snapshot(world)
 
     # LLM tick state persists across clicks: agent memory, call log,
@@ -196,6 +216,7 @@ def create_app(world):
                 stats = _llm["pool"].stats()
                 usage = {"total_tokens": stats["total_tokens"],
                          "rate_limit_hits": stats["rate_limit_hits"]}
+            _record_stats_row(world, mode, _stats_run_id)
             with world.lock:
                 return {"state": town_snapshot(world),
                         "summary": {"day": summaries[0]["day"],
