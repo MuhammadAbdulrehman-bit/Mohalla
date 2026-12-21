@@ -52,3 +52,27 @@ def test_max_days_env_extends_survived_ending(monkeypatch):
     assert ending_label(world) == "Survived to day 21"
     monkeypatch.setenv("MOHALLA_MAX_DAYS", "45")
     assert ending_label(world) is None  # 45-day stats run can continue
+
+
+def test_auto_run_advances_to_target_and_resumes(monkeypatch):
+    from experiments import auto_run
+    calls = []
+    state = {"day": 43, "ending_label": None}
+
+    def fake_request(base, path, method="GET"):
+        calls.append((path, method))
+        if path == "/state":
+            return 200, dict(state)
+        state["day"] += 1
+        return 200, {"summary": {"day": state["day"], "alive": 18,
+                                 "failed": 0},
+                     "state": {"ending_label":
+                               "Survived to day 45" if state["day"] == 45
+                               else None},
+                     "usage": {"total_tokens": 1000,
+                               "rate_limit_hits": 0}}
+
+    monkeypatch.setattr(auto_run, "_request", fake_request)
+    assert auto_run.auto_run(days=45, log=lambda *a: None) == 45
+    assert [c for c in calls if c[1] == "POST"] == [
+        ("/tick/llm?mode=groq", "POST")] * 2  # resumed at 43, no replay
