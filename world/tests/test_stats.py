@@ -76,3 +76,39 @@ def test_auto_run_advances_to_target_and_resumes(monkeypatch):
     assert auto_run.auto_run(days=45, log=lambda *a: None) == 45
     assert [c for c in calls if c[1] == "POST"] == [
         ("/tick/llm?mode=groq", "POST")] * 2  # resumed at 43, no replay
+
+
+def test_final_wealth_by_role_and_label(tmp_path):
+    out = tmp_path / "stats.csv"
+    run_one("autopilot", days=2, seed=1, out=out, label="more_giving",
+            give_fraction=1.0)
+    with (tmp_path / "final_wealth_by_role.csv").open(newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 20
+    assert {r["condition"] for r in rows} == {"more_giving"}
+    assert {r["role"] for r in rows} >= {"doctor", "landlord_1", "student"}
+    with out.open(newline="") as fh:
+        assert {r["condition"] for r in csv.DictReader(fh)} == {"more_giving"}
+
+
+def test_economy_overrides_apply_and_restore(tmp_path):
+    from agents import tools as agent_tools
+    from experiments.stats import economy_overrides
+    from world.config import economy as e
+    before = (e.APARTMENT_WEEKLY_RENT, agent_tools.GIVE_FRACTION_OF_SAFE,
+              {r["key"]: r["monthly_wage"] for r in e.ROLES})
+    with economy_overrides(give_fraction=1.0, rent_multiplier=0.5,
+                           equal_wages=True):
+        assert agent_tools.GIVE_FRACTION_OF_SAFE == 1.0
+        assert e.APARTMENT_WEEKLY_RENT == before[0] // 2
+        paid = {r["monthly_wage"] for r in e.ROLES if r["monthly_wage"]}
+        assert len(paid) == 1  # all paid roles equalised
+        world = World(seed=1)  # rent seeded from overridden constants
+        rents = {r[0] for r in world.db.execute(
+            "SELECT weekly_rent_cents FROM properties "
+            "WHERE weekly_rent_cents > 0")}
+        assert rents <= {before[0] // 2, e.SHOP_WEEKLY_RENT}
+        assert world.ledger.money_check().ok
+    assert (e.APARTMENT_WEEKLY_RENT,
+            agent_tools.GIVE_FRACTION_OF_SAFE) == before[:2]
+    assert {r["key"]: r["monthly_wage"] for r in e.ROLES} == before[2]

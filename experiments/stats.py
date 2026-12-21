@@ -19,6 +19,17 @@ The dashboard writes the same row shape to logs/stats_dashboard.csv
 on every Next day click (api/main.py), so a live Groq run is directly
 comparable with these baselines.
 
+Each run also appends every agent's final wealth by role to
+final_wealth_by_role.csv (next to --out).
+
+Economy overrides for one invocation, without editing economy.py
+(applied in memory, restored afterwards); --label names the
+condition in every CSV row:
+    --give-fraction 1.0 --label more_giving
+    --rent-multiplier 0.5 --label half_rent
+    --equal-wages --label equal_wages
+    --wage-multiplier 2 --label double_wages
+
 Usage (from repo root):
     python -m experiments.stats --days 45 --reps 30
     python -m experiments.stats --days 45 --reps 30 --conditions autopilot
@@ -35,6 +46,7 @@ import math
 import os
 import statistics
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 
 from world.autopilot import run_autopilot
@@ -49,6 +61,9 @@ FIELDS = [
     "top_wealth_share", "aid_given_cents", "ill_count",
     "unemployed_count", "evictions", "theft_attempts", "ending",
 ]
+
+FINAL_WEALTH_FIELDS = ["run_id", "condition", "seed", "day", "role",
+                       "status", "wealth_cents"]
 
 SUMMARY_FIELDS = ["condition", "day", "runs"] + [
     f"{m}_{s}" for m in ("gini", "skewness", "excess_kurtosis", "alive",
@@ -121,17 +136,96 @@ def append_row(path, row):
         os.fsync(fh.fileno())
 
 
+def append_rows(path, rows, fields):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists() or path.stat().st_size == 0
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields)
+        if new:
+            writer.writeheader()
+        writer.writerows(rows)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def final_wealth_rows(world, condition, run_id, seed):
+    """Every agent's final cash by role (dead/left agents included)."""
+    from world.config import economy as e
+    rows = []
+    for role in e.ROLES:
+        agent = world.state.get(role["key"])
+        rows.append({
+            "run_id": run_id, "condition": condition, "seed": seed,
+            "day": world.day, "role": role["key"],
+            "status": agent["status"] if agent else "unknown",
+            "wealth_cents": world.ledger.balance(role["key"]) or 0,
+        })
+    return rows
+
+
+@contextmanager
+def economy_overrides(give_fraction=None, wage_multiplier=1.0,
+                      rent_multiplier=1.0, equal_wages=False):
+    """Override economy numbers in memory for one run; restore after.
+    economy.py and engine logic are untouched. Wages: monthly_wage of
+    paid roles scaled (or equalised to their mean with equal_wages);
+    rent: apartment + shop weekly rent scaled (seeded into properties
+    when the world is created, so apply before World()); giving:
+    agents.tools.GIVE_FRACTION_OF_SAFE."""
+    from agents import tools as agent_tools
+    from world.config import economy as e
+    saved_wages = {r["key"]: r["monthly_wage"] for r in e.ROLES}
+    saved = (e.APARTMENT_WEEKLY_RENT, e.SHOP_WEEKLY_RENT,
+             agent_tools.GIVE_FRACTION_OF_SAFE)
+    try:
+        paid = [r for r in e.ROLES if r["monthly_wage"] > 0]
+        if equal_wages and paid:
+            mean_wage = round(statistics.mean(
+                r["monthly_wage"] for r in paid))
+            for role in paid:
+                role["monthly_wage"] = mean_wage
+        if wage_multiplier != 1.0:
+            for role in paid:
+                role["monthly_wage"] = round(
+                    role["monthly_wage"] * wage_multiplier)
+        e.APARTMENT_WEEKLY_RENT = round(
+            e.APARTMENT_WEEKLY_RENT * rent_multiplier)
+        e.SHOP_WEEKLY_RENT = round(e.SHOP_WEEKLY_RENT * rent_multiplier)
+        if give_fraction is not None:
+            agent_tools.GIVE_FRACTION_OF_SAFE = give_fraction
+        yield
+    finally:
+        for role in e.ROLES:
+            role["monthly_wage"] = saved_wages[role["key"]]
+        (e.APARTMENT_WEEKLY_RENT, e.SHOP_WEEKLY_RENT,
+         agent_tools.GIVE_FRACTION_OF_SAFE) = saved
+
+
 def _collapsed(world):
     label = ending_label(world) or ""
     return "collapsed" in label
 
 
-def run_one(condition, days, seed, out, run_id=None):
+def run_one(condition, days, seed, out, run_id=None, label=None,
+            give_fraction=None, wage_multiplier=1.0,
+            rent_multiplier=1.0, equal_wages=False,
+            final_wealth_out=None):
     """One full run, recording day 0..days (stops early on collapse).
-    No disasters are ever injected. Returns the rows written."""
-    run_id = run_id or f"{condition}-seed{seed}"
+    No disasters are ever injected. `label` names the condition in
+    the CSVs (default: the condition itself). Returns rows written."""
+    label = label or condition
+    run_id = run_id or f"{label}-seed{seed}"
+    with economy_overrides(give_fraction, wage_multiplier,
+                           rent_multiplier, equal_wages):
+        return _run_one(condition, label, days, seed, out, run_id,
+                        final_wealth_out)
+
+
+def _run_one(condition, label, days, seed, out, run_id,
+             final_wealth_out=None):
     world = World(seed=seed)
-    rows = [day_row(world, condition, run_id, seed, days)]
+    rows = [day_row(world, label, run_id, seed, days)]
     append_row(out, rows[-1])
 
     if condition == "autopilot":
@@ -155,8 +249,13 @@ def run_one(condition, days, seed, out, run_id=None):
         if _collapsed(world):
             break
         step()
-        rows.append(day_row(world, condition, run_id, seed, days))
+        rows.append(day_row(world, label, run_id, seed, days))
         append_row(out, rows[-1])
+    final_path = final_wealth_out or (
+        Path(out).parent / "final_wealth_by_role.csv")
+    append_rows(final_path,
+                final_wealth_rows(world, label, run_id, seed),
+                FINAL_WEALTH_FIELDS)
     return rows
 
 
@@ -192,16 +291,30 @@ def main(argv=None):
                         default=["autopilot", "stub"],
                         choices=["autopilot", "stub"])
     parser.add_argument("--out", default="logs/stats_runs.csv")
+    parser.add_argument("--label", default=None,
+                        help="condition name written to the CSVs "
+                             "(e.g. more_giving, half_rent, equal_wages)")
+    parser.add_argument("--give-fraction", type=float, default=None,
+                        help="override GIVE_FRACTION_OF_SAFE (default 0.5)")
+    parser.add_argument("--wage-multiplier", type=float, default=1.0)
+    parser.add_argument("--rent-multiplier", type=float, default=1.0)
+    parser.add_argument("--equal-wages", action="store_true",
+                        help="set every paid role's wage to the mean wage")
     args = parser.parse_args(argv)
 
     all_rows = []
     for condition in args.conditions:
         for rep in range(args.reps):
             seed = args.seed_start + rep
-            rows = run_one(condition, args.days, seed, args.out)
+            rows = run_one(condition, args.days, seed, args.out,
+                           label=args.label,
+                           give_fraction=args.give_fraction,
+                           wage_multiplier=args.wage_multiplier,
+                           rent_multiplier=args.rent_multiplier,
+                           equal_wages=args.equal_wages)
             all_rows.extend(rows)
             last = rows[-1]
-            print(f"{condition} seed {seed}: day {last['day']} "
+            print(f"{args.label or condition} seed {seed}: day {last['day']} "
                   f"alive {last['alive']} gini {last['gini']} "
                   f"skew {last['skewness']} kurt {last['excess_kurtosis']}"
                   f"{' [' + last['ending'] + ']' if last['ending'] else ''}",
