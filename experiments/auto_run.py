@@ -31,6 +31,10 @@ def _request(base, path, method="GET"):
     try:
         with urllib.request.urlopen(req, timeout=3600) as resp:
             return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.URLError:
+        return 0, {"detail": "connection refused - is the backend "
+                              "running? Start it first: "
+                              "uvicorn api.main:app --port 8000"}
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")
         try:
@@ -46,8 +50,8 @@ def auto_run(base="http://127.0.0.1:8000", days=45, mode="groq",
     Returns the final day reached."""
     status, state = _request(base, "/state")
     if status != 200:
-        raise SystemExit(f"Cannot reach dashboard API at {base} "
-                         f"(HTTP {status}). Start uvicorn first.")
+        raise SystemExit(f"Cannot reach dashboard API at {base}: "
+                         f"{state.get('detail', status)}")
     day = state["day"]
     if state.get("ending_label"):
         log(f"Town already ended on day {day}: {state['ending_label']}")
