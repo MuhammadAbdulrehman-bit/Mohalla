@@ -14,6 +14,8 @@ The same town can be driven three ways, and they are not interchangeable:
 | **Stub** | Deterministic rule-based stand-in (`agents/stub_llm.py`) behind the same interface as the Groq agent | None |
 | **Groq** | Live LLM agents (LangGraph loop) calling validated Python tool functions directly | Groq keys in `.env` |
 
+![Mohalla 3D town dashboard (autopilot mode, no live LLM)](docs/screenshot.svg)
+
 ## What works
 
 - **World engine** (`world/`) — 20 role-based agents (shopkeepers,
